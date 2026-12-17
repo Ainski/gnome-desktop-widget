@@ -1,0 +1,44 @@
+/* @include theme.css */
+
+/* 快捷访问面板 —— 桌面挂件样式
+ * 这里只管布局 / 字号；颜色在 shared/theme.css。 */
+
+.qa-panel {
+    border-width: 1px;
+    border-style: solid;
+    border-radius: 16px;
+    padding: 8px 10px 10px 10px;
+    spacing: 2px;
+}
+
+.qa-header-box {
+    padding: 2px 4px 6px 4px;
+    spacing: 6px;
+}
+
+.qa-header {
+    font-size: 10pt;
+    font-weight: bold;
+}
+
+.qa-row {
+    border-radius: 8px;
+    padding: 4px 8px;
+}
+
+.qa-row-box {
+    spacing: 8px;
+}
+
+.qa-icon {
+    icon-size: 14px;
+}
+
+.qa-name {
+    font-size: 10.5pt;
+}
+
+.qa-empty {
+    font-size: 10pt;
+    padding: 4px 8px;
+}

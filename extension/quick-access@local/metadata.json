@@ -1,0 +1,8 @@
+{
+  "uuid": "quick-access@local",
+  "name": "Quick Access",
+  "description": "桌面快捷访问面板：把常用网址 / 文件 / 应用列在桌面上，点一下直接打开。数据来自项目里的 shortcuts.json。",
+  "shell-version": ["50"],
+  "version": 1,
+  "url": "https://github.com/Ainski/gnome-desktop-widget"
+}

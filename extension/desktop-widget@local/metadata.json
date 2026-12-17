@@ -1,0 +1,8 @@
+{
+  "uuid": "desktop-widget@local",
+  "name": "Desktop Widget",
+  "description": "自写的桌面时钟与天气挂件：Cairo 模拟表盘 + 中国天气网区县天气。",
+  "shell-version": ["50"],
+  "version": 1,
+  "url": "https://github.com/Ainski/gnome-desktop-widget"
+}

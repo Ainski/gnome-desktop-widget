@@ -1,0 +1,22 @@
+{
+  "items": [
+    {
+      "id": "url-example-github",
+      "type": "url",
+      "name": "GitHub",
+      "target": "https://github.com"
+    },
+    {
+      "id": "file-example-home",
+      "type": "file",
+      "name": "主目录",
+      "target": "~/"
+    },
+    {
+      "id": "app-example-calc",
+      "type": "app",
+      "name": "计算器",
+      "target": "desktop:org.gnome.Calculator.desktop"
+    }
+  ]
+}

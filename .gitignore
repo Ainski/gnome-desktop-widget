@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+
+# 本地运行时/编辑器
+*.tmp
+*.log
+.DS_Store
+
+# 个人配置（首次运行会自动生成，或从 *.example.json 复制）
+config.json
+shortcuts.json
+layout.json
+screen.json
+paths.json

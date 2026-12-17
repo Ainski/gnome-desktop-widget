@@ -1,0 +1,36 @@
+/* @include theme.css */
+
+
+/* Desktop Widget —— 自写的桌面时钟 + 天气挂件
+ * 这里只管布局 / 字号；颜色在 shared/theme.css。 */
+
+.dw-panel {
+    border-width: 1px;
+    border-style: solid;
+    border-radius: 28px;
+    padding: 12px 16px 12px 16px;
+    spacing: 10px;
+}
+
+/* 天气表格：2 列，GridLayout 均分列宽 */
+.dw-weather-grid {
+    border-top-width: 1px;
+    border-top-style: solid;
+    padding-top: 4px;
+}
+
+/* 用 .dw-weather-grid 前缀提高优先级：
+ * GNOME Shell 热重载时旧样式表可能残留在 St.Theme 里，
+ * 两个类的选择器可以盖住旧规则的单类选择器。
+ * 所有单元格只走这一条规则，不再给温度/主行/次行单独加类。 */
+.dw-weather-grid .dw-cell {
+    font-size: 11pt;
+    font-weight: normal;
+    padding: 2px 6px 2px 6px;
+    text-align: center;
+}
+
+.dw-error {
+    font-size: 11pt;
+    padding: 4px 0 4px 0;
+}

@@ -1,0 +1,31 @@
+/*
+ * 公共主题色（CSS 侧）。
+ * 各扩展 stylesheet.css 顶部有一个主题标记，
+ * install.sh 会把本文件内容内联进安装后的 stylesheet.css（St 的 @import 在本机不生效）。
+ * CSS 不能引用 JS 常量；JS 侧（Cairo）的对应色在 shared/theme.js。
+ */
+
+/* 面板底色 / 边框 */
+.theme-panel {
+    background-color: rgba(8, 12, 20, 0.34);
+    border-color: rgba(120, 200, 255, 0.28);
+}
+
+.theme-panel-strong {
+    background-color: rgba(10, 14, 22, 0.58);
+    border-color: rgba(120, 200, 255, 0.26);
+}
+
+/* 文字 / 强调色。用 .theme 前缀提高优先级，盖住热重载残留的旧规则 */
+.theme .theme-text { color: #e8f4ff; }
+.theme .theme-text-strong { color: #eaf6ff; }
+.theme .theme-text-muted { color: #7d94ab; }
+.theme .theme-accent { color: #7fd4ff; }
+.theme .theme-error { color: #ff8a8a; }
+
+/* 快捷访问行的悬停 / 按下背景 */
+.theme .theme-row:hover { background-color: rgba(127, 212, 255, 0.16); }
+.theme .theme-row:active { background-color: rgba(127, 212, 255, 0.26); }
+
+/* 分隔线 */
+.theme .theme-divider { border-color: rgba(120, 200, 255, 0.18); }

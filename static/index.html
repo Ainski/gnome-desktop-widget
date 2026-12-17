@@ -1,0 +1,1369 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Desktop Widget · 桌面挂件设置</title>
+<style>
+  :root {
+    --bg: #070b12;
+    --panel: rgba(14, 21, 33, 0.92);
+    --panel-2: rgba(20, 30, 46, 0.9);
+    --line: rgba(120, 200, 255, 0.18);
+    --line-strong: rgba(120, 200, 255, 0.42);
+    --fg: #dbeaff;
+    --muted: #8ba4bd;
+    --accent: #7fd4ff;
+    --accent-2: #ff4d6d;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background:
+      radial-gradient(900px 500px at 78% -10%, rgba(0, 120, 200, 0.20), transparent 70%),
+      radial-gradient(700px 400px at 10% 110%, rgba(120, 60, 200, 0.14), transparent 70%),
+      var(--bg);
+    color: var(--fg);
+    font: 14px/1.55 "Noto Sans SC", "Source Han Sans SC", system-ui, -apple-system, "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1600px; margin: 0 auto; padding: 42px 24px 72px; }
+
+  header { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin-bottom: 28px; }
+  h1 { font-size: 22px; font-weight: 650; margin: 0; letter-spacing: .3px; }
+  h1 span { color: var(--accent); }
+  .sub { color: var(--muted); font-size: 12.5px; }
+
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 20px 22px;
+    margin-bottom: 18px;
+    backdrop-filter: blur(8px);
+  }
+  .card h2 {
+    font-size: 12px; text-transform: uppercase; letter-spacing: 1.4px;
+    color: var(--muted); font-weight: 600; margin: 0 0 14px;
+  }
+
+  .current { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 7px 14px; border-radius: 999px;
+    background: rgba(127, 212, 255, 0.10);
+    border: 1px solid var(--line-strong);
+    color: var(--accent); font-weight: 600;
+  }
+  .code { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12.5px; }
+
+  .searchbox { position: relative; }
+  input[type="search"] {
+    width: 100%; padding: 13px 16px 13px 42px;
+    border-radius: 12px; border: 1px solid var(--line);
+    background: var(--panel-2); color: var(--fg);
+    font-size: 15px; outline: none;
+    transition: border-color .15s, box-shadow .15s;
+  }
+  input[type="search"]::placeholder { color: #6f88a1; }
+  input[type="search"]:focus {
+    border-color: var(--line-strong);
+    box-shadow: 0 0 0 3px rgba(127, 212, 255, 0.10);
+  }
+  .searchbox svg {
+    position: absolute; left: 14px; top: 50%; transform: translateY(-50%);
+    width: 17px; height: 17px; stroke: var(--muted); fill: none; stroke-width: 2;
+  }
+
+  .results { margin-top: 12px; max-height: 340px; overflow-y: auto; border-radius: 12px; }
+  .results::-webkit-scrollbar { width: 8px; }
+  .results::-webkit-scrollbar-thumb { background: rgba(127, 212, 255, 0.18); border-radius: 4px; }
+  .item {
+    display: flex; align-items: center; gap: 12px;
+    padding: 10px 14px; border-radius: 10px; cursor: pointer;
+    border: 1px solid transparent; transition: background .12s, border-color .12s;
+  }
+  .item:hover, .item.active { background: rgba(127, 212, 255, 0.08); border-color: var(--line); }
+  .item .nm { font-weight: 600; min-width: 74px; }
+  .item .pth { color: var(--muted); font-size: 12.5px; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .cd { color: #5f7690; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .empty { color: var(--muted); padding: 14px 4px; font-size: 13px; }
+
+  .preview {
+    border-radius: 14px; padding: 20px;
+    background: linear-gradient(180deg, rgba(10, 16, 26, 0.85), rgba(6, 10, 17, 0.85));
+    border: 1px solid var(--line);
+    text-align: center;
+  }
+  .preview .line1 { font-size: 26px; font-weight: 700; }
+  .preview .line1 .city { color: var(--accent); }
+  .preview .line1 .cond { color: #cfe8ff; font-size: 17px; font-weight: 500; }
+  .preview .line2 { color: #b9d6f0; margin-top: 6px; font-size: 13.5px; }
+  .preview .line3 { color: #9fb8d0; margin-top: 2px; font-size: 12.5px; }
+  .preview .err { color: #ff8a8a; }
+
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 14px; }
+  button {
+    padding: 9px 16px; border-radius: 10px; cursor: pointer;
+    border: 1px solid var(--line-strong);
+    background: rgba(127, 212, 255, 0.10); color: var(--accent);
+    font: inherit; font-weight: 600; transition: background .12s, transform .06s;
+  }
+  button:hover { background: rgba(127, 212, 255, 0.18); }
+  button:active { transform: translateY(1px); }
+  button.ghost { background: transparent; color: var(--muted); border-color: var(--line); }
+  button.ghost:hover { color: var(--fg); border-color: var(--line-strong); }
+  .status { color: var(--muted); font-size: 12.5px; }
+  .status.ok { color: #7ee2a8; }
+  .status.bad { color: #ff8a8a; }
+  .hint { color: #6f88a1; font-size: 12px; margin-top: 10px; }
+
+  /* ---------- 快捷访问 ---------- */
+  .tabs { display: flex; gap: 6px; margin-bottom: 14px; }
+  .tab {
+    padding: 6px 15px; border-radius: 999px; cursor: pointer; font-size: 13px;
+    border: 1px solid var(--line); background: transparent;
+    color: var(--muted); font-weight: 600; font-family: inherit;
+  }
+  .tab.active { color: var(--accent); border-color: var(--line-strong); background: rgba(127, 212, 255, 0.10); }
+
+  .sclist { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; }
+  .scitem { display: flex; align-items: center; gap: 10px; padding: 9px 12px;
+            border-radius: 10px; border: 1px solid transparent; }
+  .scitem:hover { background: rgba(127, 212, 255, 0.07); border-color: var(--line); }
+  .scitem .sname { font-weight: 600; cursor: pointer; color: var(--fg); white-space: nowrap; }
+  .scitem .sname:hover { color: var(--accent); text-decoration: underline; }
+  .scitem .starget { color: var(--muted); font-size: 12px; flex: 1; overflow: hidden;
+                     text-overflow: ellipsis; white-space: nowrap; }
+  .scitem .del { color: #6f88a1; cursor: pointer; font-size: 17px; line-height: 1;
+                 padding: 0 4px; user-select: none; }
+  .scitem .del:hover { color: var(--accent-2); }
+
+  .addrow { display: flex; gap: 8px; flex-wrap: wrap; }
+  .addrow input {
+    flex: 1; min-width: 130px; padding: 10px 12px; border-radius: 10px;
+    border: 1px solid var(--line); background: var(--panel-2); color: var(--fg);
+    font: inherit; outline: none; transition: border-color .15s;
+  }
+  .addrow input:focus { border-color: var(--line-strong); }
+  .addrow input::placeholder { color: #6f88a1; }
+
+  /* ---------- 文件浏览弹层 ---------- */
+  .modal { position: fixed; inset: 0; background: rgba(3, 6, 11, 0.74);
+           display: none; align-items: center; justify-content: center; z-index: 50; }
+  .modal.show { display: flex; }
+  .modal .box { width: min(700px, 93vw); max-height: 76vh; display: flex; flex-direction: column;
+                background: var(--panel); border: 1px solid var(--line-strong);
+                border-radius: 16px; overflow: hidden; }
+  .modal .head { padding: 13px 18px; border-bottom: 1px solid var(--line);
+                 display: flex; gap: 10px; align-items: center; }
+  .modal .head .p { flex: 1; color: var(--muted); font-size: 12.5px;
+                    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+                    font-variant-numeric: tabular-nums; }
+  .modal .body { overflow-y: auto; padding: 8px; }
+  .fentry { padding: 8px 12px; border-radius: 8px; cursor: pointer;
+            display: flex; gap: 10px; align-items: center; }
+  .fentry:hover { background: rgba(127, 212, 255, 0.10); }
+  .fentry .ico { width: 18px; text-align: center; color: var(--muted); flex: none; }
+  .fentry.dir .ico { color: var(--accent); }
+  .fentry .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* ---------- 桌面布局 ---------- */
+  .layout-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+  .layout-comps { display: flex; gap: 8px; flex-wrap: wrap; flex: 1; }
+  .comp-chip { display: inline-flex; align-items: center; gap: 8px; padding: 6px 8px 6px 10px;
+               border-radius: 999px; border: 1px solid var(--line); background: var(--panel-2);
+               font-size: 12.5px; color: var(--muted); }
+  .comp-chip.on { color: var(--fg); border-color: rgba(127, 212, 255, 0.28); }
+  .comp-chip .dot { width: 8px; height: 8px; border-radius: 50%; background: #435469; flex: none; }
+  .comp-chip.on .dot { background: var(--accent); box-shadow: 0 0 8px rgba(127, 212, 255, 0.55); }
+  .comp-chip .size { color: #6f88a1; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+  .comp-chip button { padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 500;
+                      border: 1px solid var(--line); background: transparent; color: var(--muted); }
+  .comp-chip button:hover { color: var(--fg); border-color: var(--line-strong); background: rgba(127, 212, 255, 0.08); }
+  .comp-chip button.remove:hover { color: #ff8a8a; border-color: rgba(255, 138, 138, 0.35); }
+
+  .desktop-mask-wrap { position: relative; display: flex; justify-content: center; padding: 10px;
+                       border-radius: 16px; border: 1px solid var(--line); background: #050910;
+                       overflow: hidden; }
+  .desktop-mask { position: relative; overflow: hidden; border-radius: 12px;
+                  border: 1px solid rgba(120, 200, 255, 0.16);
+                  background:
+                    radial-gradient(circle at 72% 18%, rgba(0, 120, 200, 0.28), transparent 46%),
+                    radial-gradient(circle at 18% 92%, rgba(110, 60, 200, 0.20), transparent 46%),
+                    linear-gradient(145deg, #0a1322, #050a13 70%);
+                  user-select: none; touch-action: none; }
+  .desktop-mask::before { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .45;
+                          background-image: linear-gradient(rgba(127, 212, 255, 0.05) 1px, transparent 1px),
+                                            linear-gradient(90deg, rgba(127, 212, 255, 0.05) 1px, transparent 1px);
+                          background-size: 48px 48px; }
+  .desktop-dock { position: absolute; left: 50%; bottom: 3%; transform: translateX(-50%);
+                  width: 32%; height: 6%; min-height: 12px; border-radius: 10px;
+                  background: rgba(10, 16, 26, 0.58); border: 1px solid rgba(120, 200, 255, 0.16);
+                  pointer-events: none; }
+  .desktop-mask-label { position: absolute; left: 10px; bottom: 8px; pointer-events: none;
+                        color: rgba(219, 234, 255, 0.45); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .desktop-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+                   color: var(--muted); font-size: 13px; pointer-events: none; }
+
+  .layout-block { position: absolute; overflow: hidden; border-radius: 4px; cursor: grab;
+                  outline: 2px solid transparent; outline-offset: 2px; touch-action: none; }
+  .layout-block:hover { outline-color: rgba(127, 212, 255, 0.22); }
+  .layout-block.selected { outline-color: var(--accent); box-shadow: 0 0 0 4px rgba(127, 212, 255, 0.12); }
+  .layout-block:active { cursor: grabbing; }
+  .layout-block .block-body { position: absolute; left: 0; top: 0; transform-origin: top left;
+                              pointer-events: none; overflow: hidden; }
+  .layout-block .block-tag { position: absolute; left: 4px; top: 4px; padding: 2px 6px; border-radius: 6px;
+                             background: rgba(4, 8, 14, 0.72); border: 1px solid rgba(120, 200, 255, 0.18);
+                             color: #cfe8ff; font-size: 10px; pointer-events: none; white-space: nowrap; }
+  .layout-block .resize { position: absolute; right: 0; bottom: 0; width: 16px; height: 16px;
+                          border-radius: 7px 0 0 0; background: var(--accent);
+                          border: 2px solid #060b13; cursor: nwse-resize; }
+
+  /* 网页里模拟真实挂件外观（内部按真实像素画，再整体缩放） */
+  .mock-panel { width: 100%; height: 100%; box-sizing: border-box; overflow: hidden;
+                opacity: var(--mock-opacity, 1); }
+  .mock-dw { display: flex; flex-direction: column; align-items: center; gap: 10px;
+             padding: 12px 16px; box-sizing: border-box;
+             background: var(--mock-bg, rgba(8, 12, 20, 0.34));
+             border: var(--mock-border-width, 1px) solid var(--mock-border, rgba(120, 200, 255, 0.28));
+             border-radius: var(--mock-radius, 28px); color: var(--mock-text, #e8f4ff); }
+  .mock-clock { position: relative; width: 190px; height: 190px; flex: none; border-radius: 50%;
+                background: var(--mock-clock-face, rgba(6, 14, 26, 0.42));
+                border: 1px solid var(--mock-clock-ring, rgba(120, 200, 255, 0.40)); }
+  .mock-clock::before { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .85;
+                        border-radius: 50%;
+                        background: repeating-conic-gradient(from 0deg,
+                          var(--mock-clock-tick, #8fd6ff) 0deg 0.6deg, transparent 0.6deg 6deg);
+                        -webkit-mask-image: radial-gradient(circle, transparent 66%, #000 68%, #000 93%, transparent 95%);
+                        mask-image: radial-gradient(circle, transparent 66%, #000 68%, #000 93%, transparent 95%); }
+  .mock-hand { position: absolute; left: 50%; bottom: 50%; transform-origin: 50% 100%;
+               border-radius: 999px; background: var(--mock-clock-hand, #eaf6ff); }
+  .mock-hand.hour { width: 5px; height: 46%; margin-left: -2.5px; }
+  .mock-hand.minute { width: 3px; height: 67%; margin-left: -1.5px; }
+  .mock-hand.second { width: 1.5px; height: 78%; margin-left: -0.75px;
+                      background: var(--mock-clock-second, #ff4d6d); }
+  .mock-hub { position: absolute; left: 50%; top: 50%; width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px;
+              border-radius: 50%; background: var(--mock-clock-second, #ff4d6d); }
+  .mock-weather { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px;
+                  border-top: 1px solid rgba(120, 200, 255, 0.18); padding-top: 4px;
+                  font-size: 11pt; line-height: 1.35; }
+  .mock-weather-cell { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .mock-qa { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px 10px;
+             box-sizing: border-box; background: var(--mock-bg, rgba(10, 14, 22, 0.58));
+             border: var(--mock-border-width, 1px) solid var(--mock-border, rgba(120, 200, 255, 0.26));
+             border-radius: var(--mock-radius, 16px); color: var(--mock-text, #e8f4ff); }
+  .mock-qa-header { color: var(--mock-accent, #7fd4ff); font-size: 10pt; font-weight: 700; padding: 2px 4px 6px; }
+  .mock-qa-row { display: flex; gap: 8px; align-items: center; padding: 4px 8px; border-radius: 8px;
+                 font-size: 10.5pt; }
+  .mock-qa-row .ic { color: var(--mock-accent, #7fd4ff); }
+  .mock-qa-empty { color: #7d94ab; font-size: 10pt; padding: 4px 8px; }
+
+  /* ---------- 顶部标签页 ---------- */
+  .nav-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 18px;
+              padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+  .nav-tab { padding: 8px 14px; border-radius: 10px; border: 1px solid transparent;
+             background: transparent; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
+  .nav-tab:hover { color: var(--fg); background: rgba(127, 212, 255, 0.06); }
+  .nav-tab.active { color: var(--accent); background: rgba(127, 212, 255, 0.10);
+                    border-color: rgba(127, 212, 255, 0.24); }
+  .nav-panel[hidden] { display: none !important; }
+
+  /* ---------- 布局 + 属性检查器 ---------- */
+  .layout-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
+  .layout-canvas { min-width: 0; }
+  .layout-inspector { max-height: 680px; overflow-y: auto; padding: 14px;
+                      border: 1px solid var(--line); border-radius: 14px; background: var(--panel-2); }
+  .layout-inspector::-webkit-scrollbar { width: 6px; }
+  .layout-inspector::-webkit-scrollbar-thumb { background: rgba(127, 212, 255, 0.18); border-radius: 3px; }
+  .inspector-empty { color: var(--muted); font-size: 12.5px; line-height: 1.7; padding: 14px 4px; }
+  .inspector-head { margin-bottom: 12px; }
+  .inspector-title { font-size: 14px; font-weight: 650; }
+  .inspector-sub { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .insp-group { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 12px; }
+  .insp-group:first-of-type { border-top: 0; margin-top: 0; padding-top: 0; }
+  .insp-group-title { color: var(--muted); font-size: 10.5px; letter-spacing: 1px;
+                      text-transform: uppercase; margin-bottom: 9px; }
+  .insp-geom { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .insp-field { display: flex; flex-direction: column; gap: 5px; font-size: 12px;
+                color: var(--muted); margin-bottom: 9px; }
+  .insp-field .lab { display: flex; justify-content: space-between; gap: 8px; }
+  .insp-field input[type="number"] { width: 100%; padding: 7px 8px; border-radius: 8px;
+                                     border: 1px solid var(--line); background: var(--panel);
+                                     color: var(--fg); font: inherit; font-size: 12.5px; outline: none; }
+  .insp-field input[type="number"]:focus { border-color: var(--line-strong); }
+  .insp-color { position: relative; display: block; height: 31px; border-radius: 8px;
+                border: 1px solid var(--line); overflow: hidden; cursor: pointer; background: #000; }
+  .insp-color input[type="color"] { position: absolute; inset: 0; width: 100%; height: 100%;
+                                    padding: 0; border: 0; opacity: 0; cursor: pointer; }
+  .insp-range { display: flex; align-items: center; gap: 8px; }
+  .insp-range input[type="range"] { flex: 1; accent-color: var(--accent); }
+  .insp-range .val { min-width: 38px; text-align: right; color: var(--fg); font-size: 11.5px;
+                     font-variant-numeric: tabular-nums; }
+  .insp-check { display: flex; align-items: center; gap: 8px; color: var(--fg); font-size: 12.5px; }
+  .insp-check input { accent-color: var(--accent); }
+  .insp-reset { margin-top: 14px; padding: 6px 11px; border-radius: 8px; border: 1px solid var(--line);
+                background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
+  .insp-reset:hover { color: var(--fg); border-color: var(--line-strong); background: rgba(127, 212, 255, 0.08); }
+  .insp-note { color: var(--muted); font-size: 11.5px; line-height: 1.6; margin-top: 10px; }
+  .layout-block.locked { cursor: default; }
+  .layout-block.locked .resize { display: none; }
+  @media (max-width: 1000px) {
+    .layout-grid { grid-template-columns: 1fr; }
+    .layout-inspector { max-height: none; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>桌面挂件 <span>·</span> 设置</h1>
+    <div class="sub">桌面布局 · 天气 · 快捷访问</div>
+  </header>
+
+  <nav class="nav-tabs" id="navTabs">
+    <button class="nav-tab active" data-nav="layout">桌面布局</button>
+    <button class="nav-tab" data-nav="weather">天气</button>
+    <button class="nav-tab" data-nav="quick">快捷访问</button>
+  </nav>
+
+  <section class="nav-panel" id="navLayout" data-nav-panel="layout">
+    <div class="card" id="layoutCard">
+      <h2>桌面布局</h2>
+      <div class="layout-toolbar">
+        <div class="layout-comps" id="layoutComps"></div>
+        <span class="status" id="layoutStatus"></span>
+      </div>
+      <div class="layout-grid">
+        <div class="layout-canvas">
+          <div class="desktop-mask-wrap" id="desktopMaskWrap">
+            <div class="desktop-mask" id="desktopMask"></div>
+          </div>
+        </div>
+        <aside class="layout-inspector" id="layoutInspector">
+          <div class="inspector-empty">在蒙版里选中一个窗口，可调整位置、尺寸、颜色和锁定状态。</div>
+        </aside>
+      </div>
+      <div class="hint">
+        拖动窗口改位置，拖右下角改大小；松手自动保存，桌面上的 GNOME 扩展会立即应用。
+        页面每 4 秒同步外部变化；蒙版按主显示器的真实像素缩放显示。
+      </div>
+    </div>
+  </section>
+
+  <section class="nav-panel" id="navWeather" data-nav-panel="weather" hidden>
+    <div class="card">
+      <h2>当前城市</h2>
+      <div class="current">
+        <span class="badge" id="curName">读取中…</span>
+        <span class="code" id="curCode"></span>
+        <span class="code" id="curPath"></span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>搜索城市 / 区县</h2>
+      <div class="searchbox">
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
+        <input type="search" id="q" placeholder="输入城市或区县名，例如 嘉定、杭州、浦东" autocomplete="off">
+      </div>
+      <div class="results" id="results"></div>
+      <div class="hint">支持到区县级（中国天气网 9 位站点代码）。挂件每 10 分钟自动刷新，选中后这里也会立刻刷新。</div>
+    </div>
+
+    <div class="card">
+      <h2>挂件预览</h2>
+      <div class="preview" id="preview"><span class="err">读取中…</span></div>
+      <div class="row">
+        <button id="refresh">立即刷新</button>
+        <span class="status" id="status"></span>
+      </div>
+    </div>
+  </section>
+
+  <section class="nav-panel" id="navQuick" data-nav-panel="quick" hidden>
+    <div class="card">
+      <h2>快捷访问</h2>
+      <div class="tabs">
+        <button class="tab active" data-tab="url">网址</button>
+        <button class="tab" data-tab="file">文件</button>
+        <button class="tab" data-tab="app">应用</button>
+      </div>
+      <div class="sclist" id="scList"></div>
+      <div class="addrow">
+        <input id="scName" placeholder="名称（可留空，自动取）">
+        <input id="scTarget" placeholder="https://example.com">
+        <button class="ghost" id="scBrowse" hidden>浏览…</button>
+        <button id="scAdd">添加</button>
+      </div>
+      <datalist id="appList"></datalist>
+      <div class="hint">
+        网址用默认浏览器打开；文件用系统默认程序打开；应用直接启动（也可写 <code>cmd:命令</code> 自定义）。
+        增删会实时同步到桌面上的「快捷访问」面板。
+        数据存在项目里的 <code>shortcuts.json</code>，只在本机生效。
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<div class="modal" id="fbModal">
+  <div class="box">
+    <div class="head">
+      <span class="p" id="fbPath"></span>
+      <button class="ghost" id="fbPickDir">用这个目录</button>
+      <button class="ghost" id="fbClose">关闭</button>
+    </div>
+    <div class="body" id="fbBody"></div>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let cfg = {};
+let searchTimer = null;
+
+function setStatus(text, kind) {
+  const el = $("status");
+  el.textContent = text || "";
+  el.className = "status" + (kind ? " " + kind : "");
+}
+
+function renderCurrent(c) {
+  $("curName").textContent = c.name || "未设置";
+  $("curCode").textContent = c.code ? "站点 " + c.code : "";
+  $("curPath").textContent = c.path || "";
+}
+
+// 把 Pango 标记粗转成 HTML：只认 span 的 foreground / size
+function markupToHtml(markup) {
+  return (markup || "")
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/&lt;span foreground="([^"]+)"(?: weight="bold")?&gt;/g,
+             (_, col) => `<span style="color:${col};font-weight:700">`)
+    .replace(/&lt;span size="xx-large"[^&]*&gt;/g, '<span style="font-size:1.25em;font-weight:700">')
+    .replace(/&lt;span[^&]*&gt;/g, "<span>")
+    .replace(/&lt;\/span&gt;/g, "</span>")
+    .replace(/\n/g, "<br>");
+}
+
+function renderPreview(data) {
+  const box = $("preview");
+  if (!data || !data.markup) {
+    box.innerHTML = `<span class="err">${data && data.error ? data.error : "暂无数据"}</span>`;
+    return;
+  }
+  const plain = (data.plain || "").split("\n");
+  const [l1 = "", l2 = "", l3 = ""] = plain;
+  const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  // 第一行形如 "嘉定 · 雾  7.5°"
+  let city = l1, cond = "", temp = "";
+  const m = l1.match(/^(\S+)(?:\s*·\s*([^ ]+))?\s+(-?[\d.]+°)$/);
+  if (m) { city = m[1]; cond = m[2] || ""; temp = m[3] || ""; }
+  box.innerHTML =
+    `<div class="line1"><span class="city">${esc(city)}</span>` +
+    (cond ? ` <span class="cond">· ${esc(cond)}</span>` : "") +
+    (temp ? `  ${esc(temp)}` : "") + `</div>` +
+    (l2 ? `<div class="line2">${esc(l2)}</div>` : "") +
+    (l3 ? `<div class="line3">${esc(l3)}</div>` : "");
+}
+
+async function loadConfig() {
+  const r = await fetch("/api/config");
+  const j = await r.json();
+  cfg = j.config || {};
+  renderCurrent(cfg);
+}
+
+async function loadPreview() {
+  try {
+    const r = await fetch("/api/preview");
+    const j = await r.json();
+    renderPreview(j);
+    if (!j.ok) setStatus("预览失败：" + (j.error || "未知错误"), "bad");
+    else setStatus("数据已更新", "ok");
+  } catch (e) {
+    renderPreview({ error: "请求失败" });
+    setStatus("请求失败", "bad");
+  }
+}
+
+async function search(q) {
+  const r = await fetch("/api/search?q=" + encodeURIComponent(q));
+  const j = await r.json();
+  const box = $("results");
+  box.innerHTML = "";
+  if (!j.results || !j.results.length) {
+    box.innerHTML = `<div class="empty">没有匹配的城市，换个关键词试试</div>`;
+    return;
+  }
+  for (const c of j.results) {
+    const el = document.createElement("div");
+    el.className = "item";
+    if (c.code === cfg.code) el.classList.add("active");
+    el.innerHTML =
+      `<span class="nm">${c.name}</span>` +
+      `<span class="pth">${c.path}</span>` +
+      `<span class="cd">${c.code}</span>`;
+    el.onclick = () => choose(c);
+    box.appendChild(el);
+  }
+}
+
+async function choose(c) {
+  setStatus("正在写入…");
+  try {
+    const r = await fetch("/api/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: c.code, name: c.name, path: c.path }),
+    });
+    const j = await r.json();
+    if (!j.ok) { setStatus(j.error || "保存失败", "bad"); return; }
+    cfg = j.config;
+    renderCurrent(cfg);
+    renderPreview(j);
+    loadWeatherJson().then(() => { if (layoutState) renderLayout(); });
+    setStatus(`已切到 ${c.name} · ${j.refresh || ""}`, "ok");
+    search($("q").value);
+  } catch (e) {
+    setStatus("保存失败：" + e.message, "bad");
+  }
+}
+
+$("q").addEventListener("input", (e) => {
+  clearTimeout(searchTimer);
+  const v = e.target.value.trim();
+  searchTimer = setTimeout(() => search(v), 220);
+});
+
+$("refresh").onclick = () => { setStatus("刷新中…"); loadPreview(); };
+
+// ============================================================ 快捷访问
+let scTab = "url";
+let scItems = [];
+let appsLoaded = false;
+let browsePath = null;
+
+const TARGET_PLACEHOLDER = {
+  url: "https://example.com",
+  file: "~/Documents/某文件.pdf  （或点“浏览…”）",
+  app: "选一个已安装应用，或写 cmd:命令",
+};
+
+const escHtml = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+async function loadShortcuts() {
+  try {
+    const r = await fetch("/api/shortcuts");
+    const j = await r.json();
+    scItems = j.items || [];
+    renderShortcuts();
+  } catch { /* 静默 */ }
+}
+
+function renderShortcuts() {
+  const box = $("scList");
+  box.innerHTML = "";
+  const items = scItems.filter((i) => i.type === scTab);
+  if (!items.length) {
+    const label = scTab === "url" ? "网址" : scTab === "file" ? "文件" : "应用";
+    box.innerHTML = `<div class="empty">还没有${label}，在下面添加一条</div>`;
+    if (layoutState) renderLayout();
+    return;
+  }
+  for (const it of items) {
+    const el = document.createElement("div");
+    el.className = "scitem";
+    el.innerHTML =
+      `<span class="sname">${escHtml(it.name)}</span>` +
+      `<span class="starget" title="${escHtml(it.target)}">${escHtml(it.target)}</span>` +
+      `<span class="del" title="删除">×</span>`;
+    el.querySelector(".sname").onclick = () => openItem(it);
+    el.querySelector(".del").onclick = () => removeItem(it);
+    box.appendChild(el);
+  }
+  if (layoutState) renderLayout();
+}
+
+async function openItem(it) {
+  setStatus("正在打开…");
+  try {
+    const r = await fetch("/api/open", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: it.type, target: it.target }),
+    });
+    const j = await r.json();
+    setStatus(j.message || (j.ok ? "已打开" : "打开失败"), j.ok ? "ok" : "bad");
+  } catch (e) {
+    setStatus("打开失败：" + e.message, "bad");
+  }
+}
+
+async function removeItem(it) {
+  const r = await fetch("/api/shortcuts/remove", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: it.id }),
+  });
+  const j = await r.json();
+  if (j.ok) {
+    scItems = j.items;
+    renderShortcuts();
+    setStatus("已删除", "ok");
+  }
+  else setStatus(j.error || "删除失败", "bad");
+}
+
+async function addShortcut() {
+  const target = $("scTarget").value.trim();
+  const name = $("scName").value.trim();
+  if (!target) { setStatus("先填目标", "bad"); return; }
+
+  setStatus("添加中…");
+  try {
+    const r = await fetch("/api/shortcuts/add", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: scTab, name, target }),
+    });
+    const j = await r.json();
+    if (!j.ok) { setStatus(j.error || "添加失败", "bad"); return; }
+    scItems = j.items;
+    renderShortcuts();
+    $("scTarget").value = "";
+    $("scName").value = "";
+    setStatus(j.message || "已添加", "ok");
+  } catch (e) {
+    setStatus("添加失败：" + e.message, "bad");
+  }
+}
+
+async function loadApps() {
+  if (appsLoaded) return;
+  const r = await fetch("/api/apps");
+  const j = await r.json();
+  const dl = $("appList");
+  dl.innerHTML = "";
+  for (const a of j.apps || []) {
+    const o = document.createElement("option");
+    o.value = "desktop:" + a.id;
+    o.label = a.name;
+    dl.appendChild(o);
+  }
+  appsLoaded = true;
+}
+
+function setTab(tab) {
+  scTab = tab;
+  document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
+  $("scTarget").placeholder = TARGET_PLACEHOLDER[tab];
+  $("scBrowse").hidden = tab !== "file";
+  if (tab === "app") { loadApps(); $("scTarget").setAttribute("list", "appList"); }
+  else $("scTarget").removeAttribute("list");
+  renderShortcuts();
+}
+
+document.querySelectorAll(".tab").forEach((b) => {
+  b.onclick = () => setTab(b.dataset.tab);
+});
+$("scAdd").onclick = addShortcut;
+
+$("scTarget").addEventListener("keydown", (e) => { if (e.key === "Enter") addShortcut(); });
+
+// ---- 文件浏览弹层
+async function openBrowser(path) {
+  try {
+    const r = await fetch("/api/browse?path=" + encodeURIComponent(path || browsePath || "~"));
+    const j = await r.json();
+    if (!j.ok) { setStatus(j.error || "读取目录失败", "bad"); return; }
+    browsePath = j.path;
+    $("fbPath").textContent = j.path;
+
+    const body = $("fbBody");
+    body.innerHTML = "";
+
+    if (j.path !== "/") {
+      const up = document.createElement("div");
+      up.className = "fentry dir";
+      up.innerHTML = `<span class="ico">↑</span><span class="nm">上一级</span>`;
+      up.onclick = () => openBrowser(j.parent);
+      body.appendChild(up);
+    }
+
+    for (const e of j.entries) {
+      const el = document.createElement("div");
+      el.className = "fentry" + (e.is_dir ? " dir" : "");
+      el.innerHTML = `<span class="ico">${e.is_dir ? "▸" : "·"}</span><span class="nm">${escHtml(e.name)}</span>`;
+      el.onclick = () => {
+        if (e.is_dir) openBrowser(e.path);
+        else {
+          $("scTarget").value = e.path;
+          if (!$("scName").value.trim()) $("scName").value = e.name;
+          $("fbModal").classList.remove("show");
+          setStatus("已选中 " + e.name, "ok");
+        }
+      };
+      body.appendChild(el);
+    }
+    $("fbModal").classList.add("show");
+  } catch (err) {
+    setStatus("读取目录失败：" + err.message, "bad");
+  }
+}
+
+$("scBrowse").onclick = () => openBrowser(null);
+$("fbClose").onclick = () => $("fbModal").classList.remove("show");
+$("fbPickDir").onclick = () => {
+  if (!browsePath) return;
+  $("scTarget").value = browsePath;
+  $("fbModal").classList.remove("show");
+  setStatus("已选中目录", "ok");
+};
+$("fbModal").addEventListener("click", (e) => {
+  if (e.target === $("fbModal")) $("fbModal").classList.remove("show");
+});
+
+// ============================================================ 桌面布局
+let layoutState = null;
+let layoutScale = 1;
+let layoutDrag = null;
+let layoutSelected = null;
+let weatherJson = null;
+let layoutSaveSeq = 0;
+let layoutBusy = 0;
+
+function setLayoutStatus(text, kind) {
+  const el = $("layoutStatus");
+  el.textContent = text || "";
+  el.className = "status" + (kind ? " " + kind : "");
+}
+
+async function loadWeatherJson() {
+  try {
+    const r = await fetch("/api/weather");
+    weatherJson = await r.json();
+  } catch (e) {
+    weatherJson = {ok: false, error: "读取失败"};
+  }
+}
+
+async function loadLayout() {
+  try {
+    const q = new URLSearchParams({w: window.screen.width, h: window.screen.height});
+    const r = await fetch("/api/layout?" + q.toString());
+    const j = await r.json();
+    if (!j.ok) {
+      setLayoutStatus(j.error || "读取失败", "bad");
+      return;
+    }
+    layoutState = j;
+    renderLayout();
+  } catch (e) {
+    setLayoutStatus("读取失败：" + e.message, "bad");
+  }
+}
+
+function mockWeatherRows(d) {
+  const v = (x) => (x === undefined || x === null || String(x).trim() === "") ? "—" : String(x);
+  const deg = (x) => {
+    const t = v(x);
+    return t === "—" ? t : t + "°";
+  };
+  const aqi = v(d.aqi);
+  const air = aqi !== "—" ? "AQI：" + aqi : "空气：" + v(d.quality);
+  return [
+    ["城市：" + v(d.name), "天气：" + v(d.weather)],
+    ["温度：" + deg(d.temp), "湿度：" + v(d.humidity)],
+    ["风力：" + v(d.wind), air],
+    ["今日最低：" + deg(d.low), "今日最高：" + deg(d.high)],
+  ];
+}
+
+function weatherMockHtml() {
+  const ok = weatherJson && weatherJson.ok;
+  const rows = ok ? mockWeatherRows(weatherJson) : [["天气读取中…", ""]];
+  const cells = rows.flat().map((c) => `<div class="mock-weather-cell">${escHtml(c)}</div>`).join("");
+  return `<div class="mock-panel mock-dw">
+    <div class="mock-clock">
+      <div class="mock-hand hour"></div>
+      <div class="mock-hand minute"></div>
+      <div class="mock-hand second"></div>
+      <div class="mock-hub"></div>
+    </div>
+    <div class="mock-weather">${cells}</div>
+  </div>`;
+}
+
+function quickMockHtml() {
+  const items = (scItems || []).slice(0, 8);
+  const rows = items.map((it) =>
+    `<div class="mock-qa-row"><span class="ic">▸</span><span>${escHtml(it.name || it.target || "（未命名）")}</span></div>`).join("");
+  return `<div class="mock-panel mock-qa">
+    <div class="mock-qa-header">快捷访问</div>
+    ${rows || '<div class="mock-qa-empty">还没有条目</div>'}
+  </div>`;
+}
+
+function buildMock(comp) {
+  if (comp.id === "desktop-widget")
+    return weatherMockHtml();
+  if (comp.id === "quick-access")
+    return quickMockHtml();
+  return `<div class="mock-panel" style="padding:10px;color:#cfe8ff;">${escHtml(comp.name)}</div>`;
+}
+
+function updateMockClocks() {
+  const now = new Date();
+  const sec = now.getSeconds();
+  const min = now.getMinutes() + sec / 60;
+  const hour = (now.getHours() % 12) + min / 60;
+  const deg = {hour: hour * 30, minute: min * 6, second: sec * 6};
+  document.querySelectorAll(".mock-clock .mock-hand").forEach((el) => {
+    const kind = el.classList.contains("hour") ? "hour" :
+      el.classList.contains("minute") ? "minute" : "second";
+    el.style.transform = `rotate(${deg[kind]}deg)`;
+  });
+}
+
+const INSPECTOR_STYLE_FIELDS = {
+  common: [
+    {key: "opacity", label: "整窗不透明度", kind: "alpha"},
+    {key: "bg", label: "面板背景", kind: "color"},
+    {key: "bgAlpha", label: "背景透明度", kind: "alpha"},
+    {key: "border", label: "边框颜色", kind: "color"},
+    {key: "borderAlpha", label: "边框透明度", kind: "alpha"},
+    {key: "borderWidth", label: "边框宽度", kind: "range", min: 0, max: 6, step: 1, suffix: "px"},
+    {key: "radius", label: "圆角", kind: "range", min: 0, max: 48, step: 1, suffix: "px"},
+    {key: "text", label: "文字颜色", kind: "color"},
+  ],
+  "desktop-widget": [
+    {key: "clockFace", label: "表盘底色", kind: "color"},
+    {key: "clockRing", label: "表盘边圈", kind: "color"},
+    {key: "clockTick", label: "刻度", kind: "color"},
+    {key: "clockHand", label: "时针 / 分针", kind: "color"},
+    {key: "clockSecond", label: "秒针", kind: "color"},
+  ],
+  "quick-access": [
+    {key: "accent", label: "标题 / 图标强调色", kind: "color"},
+  ],
+};
+
+function rgbaCss(hex, alpha = 1) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex ?? "").trim());
+  if (!m)
+    return "transparent";
+  const n = parseInt(m[1], 16);
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+}
+
+function selectedLayoutComponent() {
+  if (!layoutState || !layoutSelected)
+    return null;
+  const comp = layoutState.components.find((c) => c.id === layoutSelected);
+  return comp && comp.enabled ? comp : null;
+}
+
+function selectLayoutComponent(id) {
+  layoutSelected = id;
+  document.querySelectorAll(".layout-block").forEach((el) => {
+    el.classList.toggle("selected", el.dataset.id === id);
+  });
+  renderInspector();
+}
+
+function applyMockStyle(comp) {
+  const block = document.querySelector(`.layout-block[data-id="${comp.id}"]`);
+  if (!block)
+    return;
+  const panel = block.querySelector(".mock-panel");
+  if (!panel)
+    return;
+
+  const s = {...(comp.defaultStyle || {}), ...(comp.style || {})};
+  panel.style.setProperty("--mock-bg", rgbaCss(s.bg, s.bgAlpha ?? 1));
+  panel.style.setProperty("--mock-border", rgbaCss(s.border, s.borderAlpha ?? 1));
+  panel.style.setProperty("--mock-border-width", `${s.borderWidth ?? 1}px`);
+  panel.style.setProperty("--mock-radius", `${s.radius ?? (comp.id === "desktop-widget" ? 28 : 16)}px`);
+  panel.style.setProperty("--mock-opacity", String(s.opacity ?? 1));
+  panel.style.setProperty("--mock-text", s.text ?? "#e8f4ff");
+  panel.style.setProperty("--mock-accent", s.accent ?? "#7fd4ff");
+  panel.style.setProperty("--mock-clock-face", rgbaCss(s.clockFace, 0.42));
+  panel.style.setProperty("--mock-clock-ring", rgbaCss(s.clockRing, 0.40));
+  panel.style.setProperty("--mock-clock-tick", s.clockTick ?? "#8fd6ff");
+  panel.style.setProperty("--mock-clock-hand", s.clockHand ?? "#eaf6ff");
+  panel.style.setProperty("--mock-clock-second", s.clockSecond ?? "#ff4d6d");
+}
+
+function applyBlockGeometry(comp) {
+  const block = document.querySelector(`.layout-block[data-id="${comp.id}"]`);
+  if (!block)
+    return;
+  block.style.left = `${comp.x * layoutScale}px`;
+  block.style.top = `${comp.y * layoutScale}px`;
+  block.style.width = `${comp.w * layoutScale}px`;
+  block.style.height = `${comp.h * layoutScale}px`;
+  block.title = `${comp.name} · ${comp.w}×${comp.h}`;
+  const body = block.querySelector(".block-body");
+  if (body) {
+    body.style.width = `${comp.w}px`;
+    body.style.height = `${comp.h}px`;
+  }
+}
+
+function applyBlockLock(comp) {
+  const block = document.querySelector(`.layout-block[data-id="${comp.id}"]`);
+  if (!block)
+    return;
+  block.classList.toggle("locked", !!comp.locked);
+  const handle = block.querySelector(".resize");
+  if (handle)
+    handle.style.display = comp.locked ? "none" : "";
+  const tag = block.querySelector(".block-tag");
+  if (tag)
+    tag.textContent = comp.name + (comp.locked ? " · 已锁定" : "");
+}
+
+function geomInputHtml(label, id, value, min, max, locked) {
+  return `<label class="insp-field"><span class="lab">${escHtml(label)}</span>` +
+    `<input type="number" id="${id}" value="${value}" min="${min}" max="${max}" step="1" ` +
+    `${locked ? "disabled" : ""}></label>`;
+}
+
+function styleControlHtml(comp, field) {
+  const s = {...(comp.defaultStyle || {}), ...(comp.style || {})};
+  const value = s[field.key];
+  if (field.kind === "color") {
+    const color = value || "#000000";
+    return `<label class="insp-field"><span class="lab">${escHtml(field.label)}</span>` +
+      `<span class="insp-color" style="background:${escHtml(color)}">` +
+      `<input type="color" data-style-key="${field.key}" value="${escHtml(color)}"></span></label>`;
+  }
+  if (field.kind === "alpha") {
+    const pct = Math.round((Number(value) || 0) * 100);
+    return `<label class="insp-field"><span class="lab">${escHtml(field.label)}</span>` +
+      `<div class="insp-range"><input type="range" data-style-key="${field.key}" data-kind="alpha" ` +
+      `min="0" max="100" step="1" value="${pct}"><span class="val">${pct}%</span></div></label>`;
+  }
+  const num = Number(value) || 0;
+  return `<label class="insp-field"><span class="lab">${escHtml(field.label)}</span>` +
+    `<div class="insp-range"><input type="range" data-style-key="${field.key}" data-kind="range" ` +
+    `data-suffix="${field.suffix || ""}" min="${field.min}" max="${field.max}" ` +
+    `step="${field.step || 1}" value="${num}"><span class="val">${num}${field.suffix || ""}</span></div></label>`;
+}
+
+function renderInspector() {
+  const inspector = $("layoutInspector");
+  if (!inspector)
+    return;
+  const comp = selectedLayoutComponent();
+  if (!comp) {
+    inspector.innerHTML = '<div class="inspector-empty">在蒙版里选中一个窗口，可调整位置、尺寸、颜色和锁定状态。</div>';
+    return;
+  }
+
+  const sw = layoutState.screen.w;
+  const sh = layoutState.screen.h;
+  const common = INSPECTOR_STYLE_FIELDS.common;
+  const extra = INSPECTOR_STYLE_FIELDS[comp.id] || [];
+  const extraTitle = comp.id === "desktop-widget" ? "表盘颜色" : "强调色";
+
+  inspector.innerHTML = `
+    <div class="inspector-head">
+      <div class="inspector-title">${escHtml(comp.name)}</div>
+      <div class="inspector-sub">${escHtml(comp.id)} · 位置和尺寸自动保存</div>
+    </div>
+    <div class="insp-group">
+      <div class="insp-group-title">位置与尺寸</div>
+      <div class="insp-geom">
+        ${geomInputHtml("X", "insX", comp.x, 0, sw, comp.locked)}
+        ${geomInputHtml("Y", "insY", comp.y, 0, sh, comp.locked)}
+        ${geomInputHtml("宽", "insW", comp.w, comp.minW, sw, comp.locked)}
+        ${geomInputHtml("高", "insH", comp.h, comp.minH, sh, comp.locked)}
+      </div>
+    </div>
+    <div class="insp-group">
+      <div class="insp-group-title">行为</div>
+      <label class="insp-check"><input type="checkbox" id="insLocked" ${comp.locked ? "checked" : ""}> 锁定位置与大小（Shell 内也不能拖动）</label>
+    </div>
+    <div class="insp-group">
+      <div class="insp-group-title">窗口外观</div>
+      ${common.map((f) => styleControlHtml(comp, f)).join("")}
+    </div>
+    ${extra.length ? `<div class="insp-group"><div class="insp-group-title">${extraTitle}</div>${extra.map((f) => styleControlHtml(comp, f)).join("")}</div>` : ""}
+    <button class="insp-reset" id="insReset">恢复默认外观</button>
+    <div class="insp-note">修改会写入 layout.json，桌面扩展实时应用；颜色属性优先于公共主题。</div>
+  `;
+
+  ["insX", "insY", "insW", "insH"].forEach((id) => {
+    $(id).addEventListener("change", applyGeometryInputs);
+  });
+  $("insLocked").addEventListener("change", (ev) => {
+    const c = selectedLayoutComponent();
+    if (!c)
+      return;
+    c.locked = ev.target.checked;
+    applyBlockLock(c);
+    saveLayout();
+  });
+  inspector.querySelectorAll("[data-style-key]").forEach((input) => {
+    input.addEventListener("input", () => updateStyleInput(input));
+    input.addEventListener("change", () => {
+      const c = selectedLayoutComponent();
+      if (c)
+        saveLayout(c.id);
+    });
+  });
+  $("insReset").addEventListener("click", () => {
+    const c = selectedLayoutComponent();
+    if (!c)
+      return;
+    c.style = {...(c.defaultStyle || {})};
+    applyMockStyle(c);
+    saveLayout(c.id);
+  });
+}
+
+function updateStyleInput(input) {
+  const comp = selectedLayoutComponent();
+  if (!comp)
+    return;
+  const key = input.dataset.styleKey;
+  const kind = input.dataset.kind || "color";
+  let value;
+  if (kind === "alpha") {
+    value = Number(input.value) / 100;
+    const valEl = input.closest(".insp-range")?.querySelector(".val");
+    if (valEl)
+      valEl.textContent = `${input.value}%`;
+  } else if (kind === "range") {
+    value = Number(input.value);
+    const valEl = input.closest(".insp-range")?.querySelector(".val");
+    if (valEl)
+      valEl.textContent = `${input.value}${input.dataset.suffix || ""}`;
+  } else {
+    value = input.value;
+    const box = input.closest(".insp-color");
+    if (box)
+      box.style.background = value;
+  }
+  comp.style[key] = value;
+  applyMockStyle(comp);
+}
+
+function applyGeometryInputs() {
+  const comp = selectedLayoutComponent();
+  if (!comp || comp.locked)
+    return;
+  const sw = layoutState.screen.w;
+  const sh = layoutState.screen.h;
+  const x = Number($("insX").value);
+  const y = Number($("insY").value);
+  const w = Number($("insW").value);
+  const h = Number($("insH").value);
+  if (![x, y, w, h].every(Number.isFinite)) {
+    renderInspector();
+    return;
+  }
+  comp.w = Math.round(Math.min(Math.max(w, comp.minW), sw));
+  comp.h = Math.round(Math.min(Math.max(h, comp.minH), sh));
+  comp.x = Math.round(Math.min(Math.max(x, 0), sw - comp.w));
+  comp.y = Math.round(Math.min(Math.max(y, 0), sh - comp.h));
+  applyBlockGeometry(comp);
+  saveLayout();
+}
+
+function renderLayout() {
+  if (!layoutState)
+    return;
+  const panel = $("navLayout");
+  if (panel && panel.hidden)
+    return;
+
+  const wrap = $("desktopMaskWrap");
+  const sw = layoutState.screen.w;
+  const sh = layoutState.screen.h;
+  const maxW = Math.max(200, wrap.clientWidth - 20);
+  const maxH = 680;
+  layoutScale = Math.min(maxW / sw, maxH / sh);
+  if (!Number.isFinite(layoutScale) || layoutScale <= 0)
+    layoutScale = 1;
+
+  const mask = $("desktopMask");
+  mask.innerHTML = "";
+  mask.style.width = `${Math.round(sw * layoutScale)}px`;
+  mask.style.height = `${Math.round(sh * layoutScale)}px`;
+
+  const dock = document.createElement("div");
+  dock.className = "desktop-dock";
+  mask.appendChild(dock);
+
+  const label = document.createElement("div");
+  label.className = "desktop-mask-label";
+  label.textContent = `${sw} × ${sh}`;
+  mask.appendChild(label);
+
+  const compsBox = $("layoutComps");
+  compsBox.innerHTML = "";
+  for (const comp of layoutState.components) {
+    const chip = document.createElement("div");
+    chip.className = "comp-chip" + (comp.enabled ? " on" : "");
+    chip.innerHTML = `<span class="dot"></span><span>${escHtml(comp.name)}</span>` +
+      `<span class="size">${comp.w}×${comp.h}</span>`;
+    const btn = document.createElement("button");
+    btn.textContent = comp.enabled ? "移除" : "添加";
+    btn.className = comp.enabled ? "remove" : "add";
+    btn.onclick = () => toggleComponent(comp.id, !comp.enabled);
+    chip.appendChild(btn);
+    compsBox.appendChild(chip);
+  }
+
+  const enabled = layoutState.components.filter((c) => c.enabled);
+  if (!enabled.length) {
+    const empty = document.createElement("div");
+    empty.className = "desktop-empty";
+    empty.textContent = "还没有组件，点上面的「添加」";
+    mask.appendChild(empty);
+  }
+
+  for (const comp of enabled) {
+    const block = document.createElement("div");
+    block.className = "layout-block";
+    block.dataset.id = comp.id;
+    block.style.left = `${comp.x * layoutScale}px`;
+    block.style.top = `${comp.y * layoutScale}px`;
+    block.style.width = `${comp.w * layoutScale}px`;
+    block.style.height = `${comp.h * layoutScale}px`;
+    block.title = `${comp.name} · ${comp.w}×${comp.h}`;
+
+    const body = document.createElement("div");
+    body.className = "block-body";
+    body.style.width = `${comp.w}px`;
+    body.style.height = `${comp.h}px`;
+    body.style.transform = `scale(${layoutScale})`;
+    body.innerHTML = buildMock(comp);
+    block.appendChild(body);
+
+    const tag = document.createElement("div");
+    tag.className = "block-tag";
+    tag.textContent = comp.name;
+    block.appendChild(tag);
+
+    const resize = document.createElement("div");
+    resize.className = "resize";
+    resize.addEventListener("pointerdown", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      startLayoutDrag(ev, comp.id, "resize");
+    });
+    block.appendChild(resize);
+
+    block.addEventListener("pointerdown", (ev) => {
+      if (ev.button !== undefined && ev.button !== 0)
+        return;
+      ev.preventDefault();
+      startLayoutDrag(ev, comp.id, "move");
+    });
+    mask.appendChild(block);
+
+    applyMockStyle(comp);
+    applyBlockLock(comp);
+  }
+
+  if (!layoutSelected || !enabled.some((c) => c.id === layoutSelected))
+    layoutSelected = enabled.length ? enabled[0].id : null;
+  document.querySelectorAll(".layout-block").forEach((el) => {
+    el.classList.toggle("selected", el.dataset.id === layoutSelected);
+  });
+
+  renderInspector();
+  updateMockClocks();
+}
+
+function startLayoutDrag(event, id, mode) {
+  const comp = layoutState?.components.find((c) => c.id === id);
+  if (!comp || !comp.enabled)
+    return;
+
+  selectLayoutComponent(id);
+  if (comp.locked)
+    return;
+
+  layoutDrag = {
+    id,
+    mode,
+    startX: event.clientX,
+    startY: event.clientY,
+    orig: {x: comp.x, y: comp.y, w: comp.w, h: comp.h},
+  };
+  window.addEventListener("pointermove", onLayoutPointerMove);
+  window.addEventListener("pointerup", onLayoutPointerUp);
+  window.addEventListener("pointercancel", onLayoutPointerUp);
+}
+
+function onLayoutPointerMove(event) {
+  if (!layoutDrag || !layoutState)
+    return;
+  const comp = layoutState.components.find((c) => c.id === layoutDrag.id);
+  if (!comp)
+    return;
+
+  const dx = (event.clientX - layoutDrag.startX) / layoutScale;
+  const dy = (event.clientY - layoutDrag.startY) / layoutScale;
+  const sw = layoutState.screen.w;
+  const sh = layoutState.screen.h;
+  if (layoutDrag.mode === "move") {
+    comp.x = Math.round(Math.min(Math.max(layoutDrag.orig.x + dx, 0), Math.max(0, sw - comp.w)));
+    comp.y = Math.round(Math.min(Math.max(layoutDrag.orig.y + dy, 0), Math.max(0, sh - comp.h)));
+  } else {
+    comp.w = Math.round(Math.min(Math.max(layoutDrag.orig.w + dx, comp.minW), sw - comp.x));
+    comp.h = Math.round(Math.min(Math.max(layoutDrag.orig.h + dy, comp.minH), sh - comp.y));
+  }
+
+  applyBlockGeometry(comp);
+  for (const [id, value] of [["insX", comp.x], ["insY", comp.y], ["insW", comp.w], ["insH", comp.h]]) {
+    const el = $(id);
+    if (el)
+      el.value = value;
+  }
+}
+
+async function onLayoutPointerUp() {
+  if (!layoutDrag)
+    return;
+  window.removeEventListener("pointermove", onLayoutPointerMove);
+  window.removeEventListener("pointerup", onLayoutPointerUp);
+  window.removeEventListener("pointercancel", onLayoutPointerUp);
+  layoutDrag = null;
+  await saveLayout();
+}
+
+async function saveLayout(includeStyle = null) {
+  if (!layoutState)
+    return;
+  const components = {};
+  for (const comp of layoutState.components) {
+    components[comp.id] = {x: comp.x, y: comp.y, w: comp.w, h: comp.h, locked: !!comp.locked};
+    if (includeStyle !== null && comp.id === includeStyle)
+      components[comp.id].style = {...comp.style};
+  }
+  const seq = ++layoutSaveSeq;
+  layoutBusy += 1;
+  setLayoutStatus("保存中…");
+  try {
+    const r = await fetch("/api/layout", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({components}),
+    });
+    const j = await r.json();
+    if (seq !== layoutSaveSeq)
+      return;
+    if (!j.ok) {
+      setLayoutStatus(j.error || "保存失败", "bad");
+      return;
+    }
+    layoutState = j;
+    renderLayout();
+    setLayoutStatus("已保存", "ok");
+  } catch (e) {
+    if (seq === layoutSaveSeq)
+      setLayoutStatus("保存失败：" + e.message, "bad");
+  } finally {
+    layoutBusy -= 1;
+  }
+}
+
+async function toggleComponent(id, enabled) {
+  setLayoutStatus(enabled ? "正在添加…" : "正在移除…");
+  layoutBusy += 1;
+  try {
+    const r = await fetch("/api/components/toggle", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({id, enabled}),
+    });
+    const j = await r.json();
+    if (!j.ok) {
+      setLayoutStatus(j.error || "操作失败", "bad");
+      return;
+    }
+    layoutState = j;
+    renderLayout();
+    setLayoutStatus(enabled ? "已添加" : "已移除", "ok");
+  } catch (e) {
+    setLayoutStatus("操作失败：" + e.message, "bad");
+  } finally {
+    layoutBusy -= 1;
+  }
+}
+
+function layoutSignature(state) {
+  return JSON.stringify({
+    screen: state.screen,
+    components: state.components.map((c) => ({
+      id: c.id, x: c.x, y: c.y, w: c.w, h: c.h, enabled: c.enabled,
+      locked: !!c.locked, style: c.style,
+    })),
+  });
+}
+
+async function pollLayout() {
+  const panel = $("navLayout");
+  if (!layoutState || layoutDrag || layoutBusy > 0 || document.hidden || (panel && panel.hidden))
+    return;
+  const inspector = $("layoutInspector");
+  if (inspector && inspector.contains(document.activeElement))
+    return;
+  try {
+    const r = await fetch("/api/layout");
+    const j = await r.json();
+    if (!j.ok || !j.components || layoutDrag || layoutBusy > 0)
+      return;
+    if ((panel && panel.hidden) || (inspector && inspector.contains(document.activeElement)))
+      return;
+    if (layoutSignature(layoutState) !== layoutSignature(j)) {
+      layoutState = j;
+      renderLayout();
+    }
+  } catch { /* 轮询失败静默，下次再试 */ }
+}
+
+function setNavTab(name) {
+  document.querySelectorAll(".nav-tab").forEach((b) => {
+    b.classList.toggle("active", b.dataset.nav === name);
+  });
+  document.querySelectorAll(".nav-panel").forEach((p) => {
+    p.hidden = p.dataset.navPanel !== name;
+  });
+  if (name === "layout") {
+    renderLayout();
+    loadLayout();
+  }
+}
+
+document.querySelectorAll(".nav-tab").forEach((b) => {
+  b.addEventListener("click", () => setNavTab(b.dataset.nav));
+});
+
+setInterval(updateMockClocks, 1000);
+setInterval(pollLayout, 4000);
+
+window.addEventListener("resize", () => {
+  if (!layoutDrag)
+    renderLayout();
+});
+
+(async () => {
+  await loadConfig();
+  await search("");
+  await loadPreview();
+  await loadShortcuts();
+  await loadWeatherJson();
+  await loadLayout();
+})();
+</script>
+</body>
+</html>
