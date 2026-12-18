@@ -7,17 +7,19 @@
 API（全部返回 JSON）：
   GET    /api/health
   GET    /api/schedules[?from=YYYY-MM-DD&to=YYYY-MM-DD&status=todo|doing|done]
-  POST   /api/schedules              {title, start_at, end_at?, notes?, status?}
+  POST   /api/schedules              {title, start_at, end_at?, notes?, status?, all_day?}
   PATCH  /api/schedules/<id>         {任意可修改字段}
   DELETE /api/schedules/<id>
 
-时间按本机 Asia/Shanghai 本地时间处理；不检查也不阻止日程时间重叠。
+时间按本机 Asia/Shanghai 本地时间处理；start_at 只有日期时自动记为全天；
+不检查也不阻止日程时间重叠。
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import traceback
 from datetime import date, datetime, time, timedelta
@@ -73,6 +75,7 @@ CREATE TABLE IF NOT EXISTS schedules (
     start_at DATETIME NOT NULL,
     end_at DATETIME NULL,
     status ENUM('todo','doing','done') NOT NULL DEFAULT 'todo',
+    all_day TINYINT(1) NOT NULL DEFAULT 0,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
         ON UPDATE CURRENT_TIMESTAMP,
@@ -92,8 +95,23 @@ def ensure_schema() -> None:
     try:
         with conn.cursor() as cur:
             cur.execute(SCHEMA_SQL)
+            # 旧库迁移：all_day 是后加的；已有数据默认 false。
+            cur.execute("SHOW COLUMNS FROM schedules LIKE 'all_day'")
+            if cur.fetchone() is None:
+                cur.execute(
+                    "ALTER TABLE schedules ADD COLUMN all_day TINYINT(1) "
+                    "NOT NULL DEFAULT 0 AFTER status"
+                )
     finally:
         conn.close()
+
+
+_TIME_RE = re.compile(r"[T ]\s*\d{1,2}:\d{2}")
+
+
+def input_has_time(value) -> bool:
+    """输入里是否显式写了时:分；只有日期时返回 False。"""
+    return bool(_TIME_RE.search(str(value or "")))
 
 
 def parse_local(value, field: str, allow_empty: bool = False) -> datetime | None:
@@ -129,6 +147,7 @@ def schedule_json(row: dict) -> dict:
         "start_at": fmt_dt(row["start_at"]),
         "end_at": fmt_dt(row.get("end_at")),
         "status": row["status"],
+        "all_day": bool(row.get("all_day")),
         "created_at": fmt_dt(row.get("created_at")),
         "updated_at": fmt_dt(row.get("updated_at")),
     }
@@ -227,14 +246,21 @@ def create_schedule(payload: dict) -> dict:
     status = str(payload.get("status") or "todo")
     if status not in VALID_STATUS:
         raise ValueError("status 只能是 todo / doing / done")
+    if "all_day" in payload and not isinstance(payload["all_day"], bool):
+        raise ValueError("all_day 必须是布尔值")
+    if "all_day" in payload:
+        all_day = 1 if payload["all_day"] else 0
+    else:
+        # 没写时间（例如 2026-12-18）会自动成为全天日程。
+        all_day = 0 if input_has_time(payload.get("start_at")) else 1
 
     conn = connect()
     try:
         with conn.cursor() as cur:
             cur.execute(
-                "INSERT INTO schedules (title, notes, start_at, end_at, status) "
-                "VALUES (%s, %s, %s, %s, %s)",
-                (title, notes, start, end, status),
+                "INSERT INTO schedules (title, notes, start_at, end_at, status, all_day) "
+                "VALUES (%s, %s, %s, %s, %s, %s)",
+                (title, notes, start, end, status, all_day),
             )
             sid = int(cur.lastrowid)
             cur.execute("SELECT * FROM schedules WHERE id=%s", (sid,))
@@ -261,6 +287,14 @@ def update_schedule(sid: int, payload: dict) -> dict | None:
             raise ValueError("status 只能是 todo / doing / done")
         sets.append("status=%s")
         args.append(status)
+    if "all_day" in payload:
+        if not isinstance(payload["all_day"], bool):
+            raise ValueError("all_day 必须是布尔值")
+        sets.append("all_day=%s")
+        args.append(1 if payload["all_day"] else 0)
+    elif "start_at" in payload:
+        sets.append("all_day=%s")
+        args.append(0 if input_has_time(payload["start_at"]) else 1)
     if "start_at" in payload:
         sets.append("start_at=%s")
         args.append(parse_local(payload["start_at"], "start_at"))

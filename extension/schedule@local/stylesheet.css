@@ -66,4 +66,5 @@
 .sc-check-label { font-size: 12pt; }
 .sc-dialog-content { spacing: 8px; }
 .sc-dialog-title { font-size: 13pt; font-weight: 700; }
+.sc-dialog-hint { font-size: 8.5pt; color: #7d94ab; }
 .sc-dialog-error { font-size: 9pt; color: #ff8a8a; }

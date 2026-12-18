@@ -45,6 +45,7 @@ extension/
 │   ├── extension.js
 │   ├── stylesheet.css
 │   └── lib/
+│       ├── detect.js           # 剪贴板日期/时间识别（纯 JS，可 node 测试）
 │       └── shared -> ../../shared
 ├── tools/
 │   ├── preview-clock.js        # 表盘渲染成 PNG
@@ -216,6 +217,12 @@ gnome-extensions disable quick-access@local
 - **添加**：`＋` 创建 `ModalDialog`（`resource:///org/gnome/shell/ui/modalDialog.js`），
   填标题、开始 `YYYY-MM-DD HH:MM`、结束（可选）、备注；默认按钮是「添加」，Esc 取消；
 - 所有请求走 `Soup.Session`；扩展每 30 秒刷新一次，添加 / 勾选后立即更新本地列表；
+- **剪贴板监视**：`enable()` 后每秒用 `St.Clipboard.get_text(St.ClipboardType.CLIPBOARD, ...)` 读文本；
+  第一次只记录当前内容，之后文本变化才用 `lib/detect.js` 的 `detectSchedule()` 识别。发现日期就打开
+  `_openAddDialog(detected, true)`：标题 / 开始 / 备注自动填入，结束留空，标题前显示
+  「检测到日期，是否添加日程？」；「忽略」直接关闭，弹窗打开期间新复制的文本不会被消费（关闭后继续处理）；
+- 识别至少精确到日：`YYYY-MM-DD` / `YYYY/MM/DD` / `YYYY.MM.DD` / `YYYY年MM月DD日` / `MM月DD日` / `MM-DD` / `MM/DD`；
+  可选时间支持 `HH:MM`、`HH:MM:SS`、`HH时MM分`、`上午/下午/晚上/中午/凌晨 + H:MM/点`；纯日期自动全天；
 - 桌面和网页共用同一个后端；**没有时间互斥锁**，后端只校验标题和结束时间不早于开始时间；
 - 页面里的月份切换、日期点击、勾选、看板状态按钮全部是本地状态 + PATCH，不会改数据库结构；
 - 依赖失败时内容区显示「无法连接日程服务」，服务恢复后下个刷新周期自动重试。

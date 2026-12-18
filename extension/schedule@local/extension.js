@@ -28,6 +28,7 @@ import {DragHelper} from './lib/shared/drag.js';
 import {clampToBounds} from './lib/shared/geometry.js';
 import {LayoutWatcher, readComponent, updateComponent, writeScreenSize} from './lib/shared/layout.js';
 import {COLORS} from './lib/shared/theme.js';
+import {detectSchedule} from './lib/detect.js';
 
 Gio._promisify(Soup.Session.prototype, 'send_and_read_async');
 
@@ -66,6 +67,8 @@ function parseLocal(text) {
     return Number.isNaN(d.getTime()) ? null : d;
 }
 function timeText(item) {
+    if (item.all_day)
+        return '全天';
     const start = String(item.start_at ?? '').slice(11, 16);
     if (!start)
         return '';
@@ -124,6 +127,11 @@ export default class ScheduleExtension extends Extension {
         this._dialogEntries = null;
         this._dialogError = null;
         this._dialogAddButton = null;
+        this._clipboard = null;
+        this._clipboardReady = false;
+        this._clipboardBusy = false;
+        this._clipboardTimerId = 0;
+        this._lastClipboardText = '';
 
         debug('enable');
         if (Main.layoutManager._startingUp) {
@@ -191,6 +199,18 @@ export default class ScheduleExtension extends Extension {
             this._refresh();
             return GLib.SOURCE_CONTINUE;
         });
+
+        // 剪贴板监视：每秒读一次，第一次只记下旧内容，之后新复制的文本才检测。
+        this._clipboard = St.Clipboard.get_default();
+        this._clipboardReady = false;
+        this._clipboardBusy = false;
+        this._lastClipboardText = '';
+        this._clipboardTimerId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1000, () => {
+            this._pollClipboard();
+            return GLib.SOURCE_CONTINUE;
+        });
+        this._pollClipboard();
+
         debug('setup', {DEFAULT_W, DEFAULT_H});
     }
 
@@ -199,6 +219,14 @@ export default class ScheduleExtension extends Extension {
             GLib.source_remove(this._refreshId);
             this._refreshId = 0;
         }
+        if (this._clipboardTimerId) {
+            GLib.source_remove(this._clipboardTimerId);
+            this._clipboardTimerId = 0;
+        }
+        this._clipboard = null;
+        this._clipboardReady = false;
+        this._clipboardBusy = false;
+        this._lastClipboardText = '';
         this._refreshSeq++;
         if (this._cancellable) {
             this._cancellable.cancel();
@@ -398,6 +426,44 @@ export default class ScheduleExtension extends Extension {
     }
 
     // ------------------------------------------------------------ 数据
+
+    _pollClipboard() {
+        if (!this._box || !this._clipboard || this._clipboardBusy)
+            return;
+        this._clipboardBusy = true;
+        try {
+            this._clipboard.get_text(St.ClipboardType.CLIPBOARD, (clipboard, text) => {
+                this._clipboardBusy = false;
+                if (!this._box)
+                    return;
+                const value = text ? String(text) : '';
+                if (!this._clipboardReady) {
+                    this._clipboardReady = true;
+                    this._lastClipboardText = value;
+                    debug('clipboard: initial', {length: value.length});
+                    return;
+                }
+                if (value === this._lastClipboardText)
+                    return;
+                if (!value.trim()) {
+                    this._lastClipboardText = value;
+                    return;
+                }
+                // 弹窗打开时先不消费这次复制；关掉后仍会处理它。
+                if (this._dialog)
+                    return;
+                this._lastClipboardText = value;
+                const detected = detectSchedule(value);
+                if (!detected)
+                    return;
+                debug('clipboard: date', {start: detected.start, hasTime: detected.hasTime});
+                this._openAddDialog(detected, true);
+            });
+        } catch (e) {
+            this._clipboardBusy = false;
+            debug('clipboard: read failed', {error: String(e.message ?? e)});
+        }
+    }
 
     async _api(method, path, body) {
         const message = Soup.Message.new(method, `${API_BASE}${path}`);
@@ -823,11 +889,14 @@ export default class ScheduleExtension extends Extension {
             9, 0, 0, 0);
     }
 
-    _openAddDialog() {
+    _openAddDialog(preset = null, prompt = false) {
         if (this._dialog)
             return;
-        const start = this._defaultStart();
-        const end = new Date(start.getTime() + 3600 * 1000);
+
+        const defaultStart = this._defaultStart();
+        const defaultEnd = new Date(defaultStart.getTime() + 3600 * 1000);
+        const startText = preset?.start ?? formatDateTime(defaultStart);
+        const endText = preset ? (preset.end ?? '') : formatDateTime(defaultEnd);
 
         const dialog = new ModalDialog({
             styleClass: 'sc-dialog',
@@ -842,26 +911,34 @@ export default class ScheduleExtension extends Extension {
             width: 360,
         });
         content.add_child(new St.Label({
-            text: '添加日程',
+            text: prompt ? '检测到日期，是否添加日程？' : '添加日程',
             style_class: 'sc-dialog-title',
         }));
+        if (prompt) {
+            content.add_child(new St.Label({
+                text: '已根据复制的内容自动填写，可直接修改后添加。',
+                style_class: 'sc-dialog-hint',
+            }));
+        }
 
         const titleEntry = new St.Entry({
             hint_text: '标题',
+            text: preset?.title ?? '',
             x_expand: true,
         });
         const startEntry = new St.Entry({
-            hint_text: '开始（YYYY-MM-DD HH:MM）',
-            text: formatDateTime(start),
+            hint_text: '开始（YYYY-MM-DD [HH:MM]）',
+            text: startText,
             x_expand: true,
         });
         const endEntry = new St.Entry({
             hint_text: '结束（可选）',
-            text: formatDateTime(end),
+            text: endText,
             x_expand: true,
         });
         const notesEntry = new St.Entry({
             hint_text: '备注（可选）',
+            text: preset?.notes ?? '',
             x_expand: true,
         });
         content.add_child(titleEntry);
@@ -885,14 +962,15 @@ export default class ScheduleExtension extends Extension {
         this._dialogError = errorLabel;
 
         dialog.addButton({
-            label: '取消',
+            label: prompt ? '忽略' : '取消',
             action: () => dialog.close(),
             key: Clutter.KEY_Escape,
         });
         this._dialogAddButton = dialog.addButton({
-            label: '添加',
+            label: prompt ? '添加日程' : '添加',
             action: () => this._submitDialog(),
-            default: true,
+            // 剪贴板弹窗是自动出现的，不给默认回车键，避免手滑直接添加；普通 ＋ 弹窗保留默认。
+            default: !prompt,
         });
         dialog.setInitialKeyFocus(titleEntry);
         dialog.connect('closed', () => {
@@ -912,7 +990,7 @@ export default class ScheduleExtension extends Extension {
             dialog.destroy();
             return;
         }
-        debug('dialog open');
+        debug('dialog open', {prompt});
     }
 
     async _submitDialog() {
@@ -940,13 +1018,13 @@ export default class ScheduleExtension extends Extension {
         }
         const startDate = parseLocal(startText);
         if (!startDate) {
-            fail('开始时间格式应为 YYYY-MM-DD HH:MM');
+            fail('开始时间格式应为 YYYY-MM-DD 或 YYYY-MM-DD HH:MM');
             return;
         }
         if (endText) {
             const endDate = parseLocal(endText);
             if (!endDate) {
-                fail('结束时间格式应为 YYYY-MM-DD HH:MM');
+                fail('结束时间格式应为 YYYY-MM-DD 或 YYYY-MM-DD HH:MM');
                 return;
             }
             if (endDate < startDate) {
