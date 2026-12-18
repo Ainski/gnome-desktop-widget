@@ -83,6 +83,12 @@ function timeText(item) {
 function metaText(item) {
     return `${String(item.start_at ?? '').slice(5, 10)} ${timeText(item)}`;
 }
+function storedDateTime(value) {
+    return String(value ?? '').replace('T', ' ').slice(0, 16);
+}
+function storedStart(item) {
+    return item.all_day ? String(item.start_at ?? '').slice(0, 10) : storedDateTime(item.start_at);
+}
 function dateLabel(key) {
     const d = new Date(`${key}T00:00:00`);
     if (Number.isNaN(d.getTime()))
@@ -127,6 +133,7 @@ export default class ScheduleExtension extends Extension {
         this._dialogEntries = null;
         this._dialogError = null;
         this._dialogAddButton = null;
+        this._dialogEditingId = null;
         this._clipboard = null;
         this._clipboardReady = false;
         this._clipboardBusy = false;
@@ -279,6 +286,7 @@ export default class ScheduleExtension extends Extension {
         this._styleSig = '';
         this._accent = COLORS.accent;
         this._dialogBusy = false;
+        this._dialogEditingId = null;
         debug('disable');
     }
 
@@ -724,17 +732,34 @@ export default class ScheduleExtension extends Extension {
         }));
         check.connect('clicked', () => this._setStatus(item.id, done ? 'todo' : 'done'));
         row.add_child(check);
-        row.add_child(new St.Label({
+
+        const edit = new St.Button({
+            x_expand: true,
+            style_class: 'sc-agenda-edit',
+            can_focus: true,
+        });
+        const editBox = new St.BoxLayout({
+            x_expand: true,
+            style_class: 'sc-agenda-edit-box',
+        });
+        editBox.add_child(new St.Label({
             text: timeText(item),
             style_class: 'sc-agenda-time',
             style: `color: ${accent};`,
         }));
-        row.add_child(new St.Label({
+        editBox.add_child(new St.Label({
             text: item.title,
             style_class: 'sc-agenda-title',
             x_expand: true,
             style: `color: ${done ? COLORS.textMuted : text};`,
         }));
+        editBox.add_child(new St.Label({
+            text: '✎',
+            style_class: 'sc-edit-pencil',
+        }));
+        edit.set_child(editBox);
+        edit.connect('clicked', () => this._openEditDialog(item));
+        row.add_child(edit);
         return row;
     }
 
@@ -791,6 +816,11 @@ export default class ScheduleExtension extends Extension {
         check.connect('clicked', () => this._setStatus(item.id, done ? 'todo' : 'done'));
         top.add_child(check);
 
+        const titleButton = new St.Button({
+            x_expand: true,
+            style_class: 'sc-card-title-button',
+            can_focus: true,
+        });
         const title = new St.Label({
             text: item.title,
             style_class: 'sc-card-title',
@@ -799,7 +829,18 @@ export default class ScheduleExtension extends Extension {
         });
         title.get_clutter_text().set_line_wrap(true);
         title.get_clutter_text().set_ellipsize(Pango.EllipsizeMode.NONE);
-        top.add_child(title);
+        const titleBox = new St.BoxLayout({
+            x_expand: true,
+            style_class: 'sc-card-title-box',
+        });
+        titleBox.add_child(title);
+        titleBox.add_child(new St.Label({
+            text: '✎',
+            style_class: 'sc-edit-pencil',
+        }));
+        titleButton.set_child(titleBox);
+        titleButton.connect('clicked', () => this._openEditDialog(item));
+        top.add_child(titleButton);
         card.add_child(top);
 
         card.add_child(new St.Label({
@@ -889,14 +930,20 @@ export default class ScheduleExtension extends Extension {
             9, 0, 0, 0);
     }
 
-    _openAddDialog(preset = null, prompt = false) {
+    _openAddDialog(preset = null, prompt = false, editing = null) {
         if (this._dialog)
             return;
 
         const defaultStart = this._defaultStart();
         const defaultEnd = new Date(defaultStart.getTime() + 3600 * 1000);
-        const startText = preset?.start ?? formatDateTime(defaultStart);
-        const endText = preset ? (preset.end ?? '') : formatDateTime(defaultEnd);
+        const startText = editing
+            ? storedStart(editing)
+            : (preset?.start ?? formatDateTime(defaultStart));
+        const endText = editing
+            ? (editing.end_at ? storedDateTime(editing.end_at) : '')
+            : (preset ? (preset.end ?? '') : formatDateTime(defaultEnd));
+        const titleText = editing ? editing.title : (preset?.title ?? '');
+        const notesText = editing ? (editing.notes ?? '') : (preset?.notes ?? '');
 
         const dialog = new ModalDialog({
             styleClass: 'sc-dialog',
@@ -904,6 +951,7 @@ export default class ScheduleExtension extends Extension {
         });
         this._dialog = dialog;
         this._dialogBusy = false;
+        this._dialogEditingId = editing ? editing.id : null;
 
         const content = new St.BoxLayout({
             vertical: true,
@@ -911,7 +959,7 @@ export default class ScheduleExtension extends Extension {
             width: 360,
         });
         content.add_child(new St.Label({
-            text: prompt ? '检测到日期，是否添加日程？' : '添加日程',
+            text: editing ? '编辑日程' : (prompt ? '检测到日期，是否添加日程？' : '添加日程'),
             style_class: 'sc-dialog-title',
         }));
         if (prompt) {
@@ -923,7 +971,7 @@ export default class ScheduleExtension extends Extension {
 
         const titleEntry = new St.Entry({
             hint_text: '标题',
-            text: preset?.title ?? '',
+            text: titleText,
             x_expand: true,
         });
         const startEntry = new St.Entry({
@@ -938,7 +986,7 @@ export default class ScheduleExtension extends Extension {
         });
         const notesEntry = new St.Entry({
             hint_text: '备注（可选）',
-            text: preset?.notes ?? '',
+            text: notesText,
             x_expand: true,
         });
         content.add_child(titleEntry);
@@ -967,9 +1015,9 @@ export default class ScheduleExtension extends Extension {
             key: Clutter.KEY_Escape,
         });
         this._dialogAddButton = dialog.addButton({
-            label: prompt ? '添加日程' : '添加',
+            label: editing ? '保存' : (prompt ? '添加日程' : '添加'),
             action: () => this._submitDialog(),
-            // 剪贴板弹窗是自动出现的，不给默认回车键，避免手滑直接添加；普通 ＋ 弹窗保留默认。
+            // 剪贴板弹窗是自动出现的，不给默认回车键，避免手滑直接添加；普通 ＋ / 编辑弹窗保留默认。
             default: !prompt,
         });
         dialog.setInitialKeyFocus(titleEntry);
@@ -980,6 +1028,7 @@ export default class ScheduleExtension extends Extension {
                 this._dialogError = null;
                 this._dialogAddButton = null;
                 this._dialogBusy = false;
+                this._dialogEditingId = null;
             }
         });
         if (!dialog.open()) {
@@ -987,15 +1036,21 @@ export default class ScheduleExtension extends Extension {
             this._dialogEntries = null;
             this._dialogError = null;
             this._dialogAddButton = null;
+            this._dialogEditingId = null;
             dialog.destroy();
             return;
         }
-        debug('dialog open', {prompt});
+        debug('dialog open', {prompt, editing: !!editing});
+    }
+
+    _openEditDialog(item) {
+        this._openAddDialog(null, false, item);
     }
 
     async _submitDialog() {
         const dialog = this._dialog;
         const entries = this._dialogEntries;
+        const editingId = this._dialogEditingId;
         if (!dialog || !entries || this._dialogBusy)
             return;
 
@@ -1035,14 +1090,17 @@ export default class ScheduleExtension extends Extension {
 
         this._dialogBusy = true;
         this._dialogAddButton?.set_reactive(false);
-        fail('添加中…');
+        fail(editingId ? '保存中…' : '添加中…');
         try {
-            const data = await this._api('POST', '/api/schedules', {
+            const body = {
                 title,
                 start_at: startText,
                 end_at: endText || null,
                 notes,
-            });
+            };
+            const data = editingId
+                ? await this._api('PATCH', `/api/schedules/${editingId}`, body)
+                : await this._api('POST', '/api/schedules', body);
             if (data.schedule) {
                 this._items = this._items.filter((it) => it.id !== data.schedule.id);
                 this._items.push(data.schedule);
@@ -1055,13 +1113,14 @@ export default class ScheduleExtension extends Extension {
                 this._dialogEntries = null;
                 this._dialogError = null;
                 this._dialogAddButton = null;
+                this._dialogEditingId = null;
                 dialog.close();
             }
             this._render();
-            debug('added', {title, start: startText});
+            debug(editingId ? 'edited' : 'added', {title, start: startText});
         } catch (e) {
             if (this._dialog === dialog)
-                fail(`添加失败：${e.message ?? e}`);
+                fail(`${editingId ? '保存失败' : '添加失败'}：${e.message ?? e}`);
         } finally {
             if (this._dialog === dialog) {
                 this._dialogBusy = false;

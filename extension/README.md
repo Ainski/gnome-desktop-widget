@@ -217,7 +217,9 @@ gnome-extensions disable quick-access@local
 - **添加**：`＋` 创建 `ModalDialog`（`resource:///org/gnome/shell/ui/modalDialog.js`），
   填标题、开始 `YYYY-MM-DD [HH:MM]`、结束（可选）、备注；开始可以只写日期（全天）；
   默认按钮是「添加」，Esc 取消；
-- 所有请求走 `Soup.Session`；扩展每 30 秒刷新一次，添加 / 勾选后立即更新本地列表；
+- **编辑**：点击日程行里的时间 / 标题，或看板卡片的标题，打开「编辑日程」弹窗；标题、开始、结束、备注预填，
+  保存走 `PATCH /api/schedules/<id>`，只改这些字段，状态保持不变；`_openAddDialog(..., editing)` 复用同一个弹窗；
+- 所有请求走 `Soup.Session`；扩展每 30 秒刷新一次，添加 / 编辑 / 勾选后立即更新本地列表；
 - **剪贴板监视**：`enable()` 后每秒用 `St.Clipboard.get_text(St.ClipboardType.CLIPBOARD, ...)` 读文本；
   第一次只记录当前内容，之后文本变化才用 `lib/detect.js` 的 `detectSchedule()` 识别。发现日期就打开
   `_openAddDialog(detected, true)`：标题 / 开始 / 备注自动填入，识别到时间区间时会同时填结束；
@@ -231,7 +233,7 @@ gnome-extensions disable quick-access@local
   - 时间区间：`15:00-16:00` / `下午3点-5点` / `3:30-4:30 PM`，自动填结束时间；
   - 纯日期自动全天；时间后带 `+08:00` 时区偏移会忽略偏移、按本地时间填；
 - 桌面和网页共用同一个后端；**没有时间互斥锁**，后端只校验标题和结束时间不早于开始时间；
-- 页面里的月份切换、日期点击、勾选、看板状态按钮全部是本地状态 + PATCH，不会改数据库结构；
+- 页面里的月份切换、日期点击、勾选、看板状态按钮全部是本地状态 + PATCH，不会改数据库结构；网页的编辑按钮复用顶部表单，保存时 PATCH；
 - 依赖失败时内容区显示「无法连接日程服务」，服务恢复后下个刷新周期自动重试。
 
 `schedule_server.py` 的 MySQL 表由服务启动时自动创建；数据库连接配置在

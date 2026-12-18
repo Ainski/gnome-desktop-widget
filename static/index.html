@@ -322,6 +322,7 @@
                       min-width: 0; color-scheme: dark; }
   .sched-form input:focus { border-color: var(--line-strong); }
   .sched-form input::placeholder { color: #6f88a1; }
+  .sched-buttons { display: inline-flex; gap: 8px; align-items: center; }
   .sched-allday { display: inline-flex; align-items: center; gap: 5px; color: var(--muted);
                   font-size: 12px; white-space: nowrap; }
   .sched-allday input { padding: 0; width: auto; min-width: 0; border: 0; background: transparent;
@@ -486,14 +487,17 @@
 
   <section class="nav-panel" id="navSchedule" data-nav-panel="schedule" hidden>
     <div class="card">
-      <h2>添加日程</h2>
+      <h2 id="schedFormTitle">添加日程</h2>
       <div class="sched-form">
         <input id="schedTitle" placeholder="标题，例如：项目评审">
         <input id="schedStart" type="datetime-local" aria-label="开始时间">
         <input id="schedEnd" type="datetime-local" aria-label="结束时间">
         <label class="sched-allday"><input type="checkbox" id="schedAllDay"> 全天</label>
         <input id="schedNotes" placeholder="备注（可选）">
-        <button id="schedAdd">添加</button>
+        <span class="sched-buttons">
+          <button id="schedAdd">添加</button>
+          <button id="schedCancelEdit" class="ghost" hidden>取消编辑</button>
+        </span>
       </div>
       <div class="status" id="schedStatus"></div>
       <div class="hint">
@@ -853,6 +857,7 @@ function schedDatetimeLocal(d) {
   return `${schedDateKey(d)}T${schedPad(d.getHours())}:${schedPad(d.getMinutes())}`;
 }
 let scheduleSelectedDate = schedDateKey(new Date());
+let schedEditingId = null;
 const SCHEDULE_DAY_NAMES = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
 
 function schedDayItems(key) {
@@ -885,11 +890,12 @@ function schedDateLabel(key) {
 }
 function schedAgendaItem(item) {
   const done = item.status === "done";
-  return `<label class="sched-agenda-item${done ? " done" : ""}">` +
+  return `<div class="sched-agenda-item${done ? " done" : ""}">` +
     `<input type="checkbox" data-sched-check="${item.id}" ${done ? "checked" : ""}>` +
     `<span class="t">${escHtml(schedTimeText(item))}</span>` +
     `<span class="tt" title="${escHtml(item.title)}">${escHtml(item.title)}</span>` +
-    `</label>`;
+    `<button class="sched-mini" data-sched-edit="${item.id}">编辑</button>` +
+    `</div>`;
 }
 function schedCardHtml(item) {
   const done = item.status === "done";
@@ -908,7 +914,9 @@ function schedCardHtml(item) {
     `</div>` +
     `<div class="sched-card-meta">${escHtml(schedMetaText(item))}</div>` +
     (item.notes ? `<div class="sched-card-notes">${escHtml(item.notes)}</div>` : "") +
-    `<div class="sched-card-actions">${move}</div>` +
+    `<div class="sched-card-actions">` +
+      `<button class="sched-mini" data-sched-edit="${item.id}">编辑</button>` +
+      `${move}</div>` +
     `</div>`;
 }
 function schedCalendarHtml() {
@@ -1032,6 +1040,41 @@ function schedInitForm() {
   $("schedStart").value = schedDatetimeLocal(start);
   $("schedEnd").value = schedDatetimeLocal(end);
 }
+function resetScheduleForm() {
+  schedEditingId = null;
+  $("schedFormTitle").textContent = "添加日程";
+  $("schedTitle").value = "";
+  $("schedNotes").value = "";
+  $("schedAllDay").checked = false;
+  $("schedEnd").disabled = false;
+  $("schedAdd").textContent = "添加";
+  $("schedCancelEdit").hidden = true;
+  schedInitForm();
+}
+function startEditSchedule(id) {
+  const item = (scheduleItems || []).find((it) => Number(it.id) === Number(id));
+  if (!item)
+    return;
+  schedEditingId = Number(item.id);
+  $("schedFormTitle").textContent = "编辑日程";
+  $("schedTitle").value = item.title || "";
+  const start = String(item.start_at || "").replace("T", " ");
+  if (item.all_day) {
+    $("schedStart").value = start.slice(0, 10) + "T00:00";
+    $("schedEnd").value = item.end_at ? String(item.end_at).replace("T", " ").slice(0, 16).replace(" ", "T") : "";
+  } else {
+    $("schedStart").value = start.slice(0, 16).replace(" ", "T");
+    $("schedEnd").value = item.end_at ? String(item.end_at).replace("T", " ").slice(0, 16).replace(" ", "T") : "";
+  }
+  $("schedNotes").value = item.notes || "";
+  $("schedAllDay").checked = !!item.all_day;
+  $("schedEnd").disabled = !!item.all_day;
+  $("schedAdd").textContent = "保存修改";
+  $("schedCancelEdit").hidden = false;
+  setSchedStatus("正在编辑，可直接修改后保存", "");
+  $("schedTitle").scrollIntoView({behavior: "smooth", block: "center"});
+  $("schedTitle").focus();
+}
 async function addScheduleFromWeb() {
   const title = $("schedTitle").value.trim();
   const start = $("schedStart").value;
@@ -1040,29 +1083,31 @@ async function addScheduleFromWeb() {
   const allDay = $("schedAllDay").checked;
   if (!title) { setSchedStatus("先填标题", "bad"); return; }
   if (!start) { setSchedStatus("先选开始时间", "bad"); return; }
+  const editingId = schedEditingId;
   const button = $("schedAdd");
   button.disabled = true;
-  setSchedStatus("添加中…");
+  setSchedStatus(editingId ? "保存中…" : "添加中…");
   try {
-    await schedApi("POST", "/api/schedules", {
+    const body = {
       title,
       start_at: allDay ? start.slice(0, 10) : start,
       end_at: allDay ? null : (end || null),
       notes,
-    });
+    };
+    if (editingId)
+      await schedApi("PATCH", `/api/schedules/${editingId}`, body);
+    else
+      await schedApi("POST", "/api/schedules", body);
     const startDate = allDay ? new Date(start.slice(0, 10) + "T00:00:00") : new Date(start);
     if (!Number.isNaN(startDate.getTime())) {
       scheduleSelectedDate = schedDateKey(startDate);
       scheduleMonth = schedMonthOf(startDate);
     }
-    $("schedTitle").value = "";
-    $("schedNotes").value = "";
-    $("schedAllDay").checked = false;
-    $("schedEnd").disabled = false;
+    resetScheduleForm();
     await loadSchedules();
-    setSchedStatus("已添加", "ok");
+    setSchedStatus(editingId ? "已保存" : "已添加", "ok");
   } catch (e) {
-    setSchedStatus("添加失败：" + e.message, "bad");
+    setSchedStatus((editingId ? "保存失败：" : "添加失败：") + e.message, "bad");
   } finally {
     button.disabled = false;
   }
@@ -1114,6 +1159,11 @@ function schedBindEvents() {
       renderSchedule();
       return;
     }
+    const edit = ev.target.closest("[data-sched-edit]");
+    if (edit) {
+      startEditSchedule(Number(edit.dataset.schedEdit));
+      return;
+    }
     const move = ev.target.closest("[data-sched-move]");
     if (move) {
       await setScheduleStatus(Number(move.dataset.schedMove), move.dataset.status);
@@ -1148,6 +1198,10 @@ schedTabs.forEach((b) => b.addEventListener("click", () => {
 }));
 $("schedRefresh").addEventListener("click", () => loadSchedules());
 $("schedAdd").addEventListener("click", addScheduleFromWeb);
+$("schedCancelEdit").addEventListener("click", () => {
+  resetScheduleForm();
+  setSchedStatus("已取消编辑", "");
+});
 $("schedAllDay").addEventListener("change", () => {
   $("schedEnd").disabled = $("schedAllDay").checked;
 });

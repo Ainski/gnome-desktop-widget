@@ -38,6 +38,9 @@
 .sc-agenda-count { font-size: 8.5pt; color: #7d94ab; }
 .sc-agenda-row { padding: 3px 5px; border-radius: 7px; spacing: 6px; }
 .sc-agenda-row:hover { background-color: rgba(127, 212, 255, 0.08); }
+.sc-agenda-edit { padding: 0; border: 0; background-color: transparent; }
+.sc-agenda-edit:hover { background-color: rgba(127, 212, 255, 0.08); border-radius: 6px; }
+.sc-agenda-edit-box { spacing: 6px; }
 .sc-agenda-time { font-size: 8.5pt; }
 .sc-agenda-title { font-size: 9.5pt; }
 .sc-agenda-check { padding: 1px 3px; border-radius: 6px; border: 0; background-color: transparent; }
@@ -53,6 +56,10 @@
 .sc-card { spacing: 3px; padding: 6px 7px; border-radius: 9px;
            border: 1px solid rgba(120, 200, 255, 0.14); background-color: rgba(20, 30, 46, 0.72); }
 .sc-card-top { spacing: 5px; }
+.sc-card-title-button { padding: 1px 2px; border: 0; border-radius: 5px; background-color: transparent; }
+.sc-card-title-button:hover { background-color: rgba(127, 212, 255, 0.08); }
+.sc-card-title-box { spacing: 4px; }
+.sc-edit-pencil { font-size: 12px; color: rgba(184, 203, 221, 0.55); }
 .sc-card-title { font-size: 9.5pt; }
 .sc-card-meta { font-size: 8pt; color: #7d94ab; }
 .sc-card-notes { font-size: 8.5pt; color: #7d94ab; }
