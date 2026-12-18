@@ -1,7 +1,8 @@
 #!/bin/bash
-# 安装两个自写扩展：
+# 安装三个自写扩展：
 #   desktop-widget@local  —— 时钟 + 天气挂件
 #   quick-access@local    —— 快捷访问面板
+#   schedule@local        —— 日程表 / 看板挂件
 #
 # 公共工具库在 shared/；各扩展里的 lib/shared 是指向它的符号链接，
 # 安装时用 cp -rL 把实际文件拷进扩展目录（热重载扩展会整个目录复制）。
@@ -20,6 +21,7 @@ CONFIG_DIR="$HOME/.config/desktop-widget"
 UUIDS=(
     desktop-widget@local
     quick-access@local
+    schedule@local
 )
 
 # 本机默认用 dsh 环境；其他机器退回 python3，也可以用 WW_PY 指定
@@ -70,4 +72,4 @@ for UUID in "${UUIDS[@]}"; do
 done
 echo
 echo "看日志："
-echo "  journalctl --user -b -o cat | grep -iE '\\[desktop-widget\\]|\\[quick-access\\]|Hot Reload' | tail -50"
+echo "  journalctl --user -b -o cat | grep -iE '\\[desktop-widget\\]|\\[quick-access\\]|\\[schedule\\]|Hot Reload' | tail -50"

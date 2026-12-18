@@ -13,3 +13,6 @@ shortcuts.json
 layout.json
 screen.json
 paths.json
+
+# 日程服务本地配置（真实密码不要提交）
+schedule_config.json

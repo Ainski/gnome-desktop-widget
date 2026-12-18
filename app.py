@@ -34,7 +34,7 @@ WEATHER_POS = os.path.expanduser("~/.config/desktop-widget/pos.json")
 QUICK_POS = os.path.expanduser("~/.config/quick-access/pos.json")
 
 # 网页布局编辑器管理的组件。新增组件类型时在这里登记即可。
-# 两个组件默认使用相同的 336×380 窗口尺寸；需要时可分别拖动 / 缩放。
+# 天气 / 快捷访问默认使用相同的 336×380；日程挂件单独用更大的 420×560。
 COMPONENT_DEFAULT_W = 336
 COMPONENT_DEFAULT_H = 380
 COMPONENTS = {
@@ -56,6 +56,15 @@ COMPONENTS = {
         "min_w": 220,
         "min_h": 160,
     },
+    "schedule": {
+        "name": "日程",
+        "description": "日程表 / 看板，带桌面添加",
+        "uuid": "schedule@local",
+        "default_w": 420,
+        "default_h": 560,
+        "min_w": 300,
+        "min_h": 360,
+    },
 }
 
 # 组件的窗口外观默认值。网页端可以按组件覆盖；扩展优先读 layout.json 里的 style。
@@ -76,6 +85,17 @@ STYLE_DEFAULTS = {
         "clockSecond": "#ff4d6d",
     },
     "quick-access": {
+        "bg": "#0a0e16",
+        "bgAlpha": 0.58,
+        "border": "#78c8ff",
+        "borderAlpha": 0.26,
+        "borderWidth": 1,
+        "radius": 16,
+        "opacity": 1.0,
+        "text": "#e8f4ff",
+        "accent": "#7fd4ff",
+    },
+    "schedule": {
         "bg": "#0a0e16",
         "bgAlpha": 0.58,
         "border": "#78c8ff",
@@ -371,6 +391,16 @@ def ensure_layout(screen_hint: dict | None = None) -> dict:
     qy = pick(q_entry, legacy_quick, "y", w_rect["y"] + w_rect["h"] + 12)
     q_rect = _clamp_rect({"x": qx, "y": qy, "w": qw, "h": qh}, screen, qmeta)
     layout["components"]["quick-access"] = _preserve_extra(q_entry, q_rect)
+
+    smeta = COMPONENTS["schedule"]
+    s_entry = layout["components"].get("schedule")
+    s_entry = s_entry if isinstance(s_entry, dict) else {}
+    sw = pick(s_entry, {}, "w", smeta["default_w"])
+    sh = pick(s_entry, {}, "h", smeta["default_h"])
+    sx = pick(s_entry, {}, "x", q_rect["x"])
+    sy = pick(s_entry, {}, "y", q_rect["y"] + q_rect["h"] + 12)
+    s_rect = _clamp_rect({"x": sx, "y": sy, "w": sw, "h": sh}, screen, smeta)
+    layout["components"]["schedule"] = _preserve_extra(s_entry, s_rect)
 
     # 把完整 style 落盘：扩展据此覆盖 theme.css 的默认外观；网页初始也能显示当前值
     for cid in COMPONENTS:

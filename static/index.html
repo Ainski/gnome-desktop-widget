@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
 <title>Desktop Widget · 桌面挂件设置</title>
 <style>
   :root {
@@ -313,19 +314,92 @@
     .layout-grid { grid-template-columns: 1fr; }
     .layout-inspector { max-height: none; }
   }
+  /* ---------- 日程 ---------- */
+  .sched-form { display: grid; grid-template-columns: minmax(150px, 1.2fr) 190px 190px minmax(140px, 1fr) auto;
+                gap: 8px; align-items: center; }
+  .sched-form input { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line);
+                      background: var(--panel-2); color: var(--fg); font: inherit; outline: none;
+                      min-width: 0; color-scheme: dark; }
+  .sched-form input:focus { border-color: var(--line-strong); }
+  .sched-form input::placeholder { color: #6f88a1; }
+  .sched-subbar { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+  .sched-month { font-size: 17px; font-weight: 650; min-width: 120px; text-align: center; }
+  .sched-weekdays { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px;
+                    margin-bottom: 6px; color: var(--muted); font-size: 11.5px; text-align: center; }
+  .sched-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+  .sched-day { position: relative; min-height: 44px; padding: 5px 4px; border-radius: 10px;
+               border: 1px solid transparent; background: rgba(127, 212, 255, 0.04);
+               color: var(--fg); font: inherit; cursor: pointer; }
+  .sched-day:hover { background: rgba(127, 212, 255, 0.10); border-color: var(--line); }
+  .sched-day.other { opacity: .35; }
+  .sched-day.today { border-color: rgba(127, 212, 255, 0.35); }
+  .sched-day.selected { background: rgba(127, 212, 255, 0.18); border-color: var(--line-strong);
+                        color: var(--accent); }
+  .sched-day .dnum { display: block; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .sched-day .dot { display: inline-block; margin-top: 2px; font-size: 10px; color: var(--accent); }
+  .sched-agenda { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; }
+  .sched-agenda-title { display: flex; justify-content: space-between; gap: 10px; align-items: baseline;
+                        margin-bottom: 8px; color: var(--fg); font-weight: 600; }
+  .sched-agenda-title span { color: var(--muted); font-size: 12px; font-weight: 400; }
+  .sched-agenda-item { display: flex; align-items: center; gap: 9px; padding: 7px 8px; border-radius: 9px; }
+  .sched-agenda-item:hover { background: rgba(127, 212, 255, 0.07); }
+  .sched-agenda-item .t { color: var(--accent); min-width: 44px; font-size: 12px;
+                          font-variant-numeric: tabular-nums; }
+  .sched-agenda-item .tt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sched-agenda-item.done .tt { color: var(--muted); text-decoration: line-through; }
+  .sched-agenda-item input[type="checkbox"] { accent-color: var(--accent); }
+  .sched-board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .sched-col { min-width: 0; border: 1px solid var(--line); border-radius: 12px;
+               background: rgba(5, 10, 18, 0.35); padding: 8px; }
+  .sched-col-head { display: flex; justify-content: space-between; color: var(--muted);
+                    font-size: 12px; font-weight: 600; padding: 3px 4px 8px; }
+  .sched-card { border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2);
+                padding: 8px 9px; margin-bottom: 7px; }
+  .sched-card.done { opacity: .68; }
+  .sched-card-top { display: flex; align-items: flex-start; gap: 7px; }
+  .sched-card-top input[type="checkbox"] { margin-top: 3px; accent-color: var(--accent); flex: none; }
+  .sched-card-title { flex: 1; min-width: 0; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+  .sched-card.done .sched-card-title { text-decoration: line-through; color: var(--muted); }
+  .sched-card-meta { color: var(--muted); font-size: 11.5px; margin: 4px 0 0 23px;
+                     font-variant-numeric: tabular-nums; }
+  .sched-card-notes { color: var(--muted); font-size: 12px; margin: 4px 0 0 23px;
+                      white-space: pre-wrap; overflow-wrap: anywhere; }
+  .sched-card-actions { display: flex; gap: 6px; margin: 7px 0 0 23px; flex-wrap: wrap; }
+  .sched-mini { padding: 3px 8px; border-radius: 7px; font-size: 11px; font-weight: 500;
+                border: 1px solid var(--line); background: transparent; color: var(--muted); }
+  .sched-mini:hover { color: var(--fg); border-color: var(--line-strong); background: rgba(127, 212, 255, 0.08); }
+  .sched-del { padding: 0 4px; border: 0; background: transparent; color: #6f88a1;
+               font-size: 15px; line-height: 1; }
+  .sched-del:hover { color: var(--accent-2); }
+  @media (max-width: 900px) {
+    .sched-form { grid-template-columns: 1fr 1fr; }
+    .sched-board { grid-template-columns: 1fr; }
+  }
+  /* 布局蒙版里的日程缩略图 */
+  .mock-sc { padding: 10px 12px; box-sizing: border-box; background: var(--mock-bg, rgba(10, 14, 22, 0.58));
+             border: var(--mock-border-width, 1px) solid var(--mock-border, rgba(120, 200, 255, 0.26));
+             border-radius: var(--mock-radius, 16px); color: var(--mock-text, #e8f4ff);
+             display: flex; flex-direction: column; gap: 6px; }
+  .mock-sc-head { color: var(--mock-accent, #7fd4ff); font-size: 11pt; font-weight: 700; }
+  .mock-sc-row { display: flex; gap: 8px; font-size: 9.5pt; padding: 4px 6px; border-radius: 6px;
+                 background: rgba(127, 212, 255, 0.05); }
+  .mock-sc-row .t { color: var(--mock-accent, #7fd4ff); font-variant-numeric: tabular-nums; }
+  .mock-sc-empty { color: #7d94ab; font-size: 9.5pt; }
+
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
     <h1>桌面挂件 <span>·</span> 设置</h1>
-    <div class="sub">桌面布局 · 天气 · 快捷访问</div>
+    <div class="sub">桌面布局 · 天气 · 快捷访问 · 日程</div>
   </header>
 
   <nav class="nav-tabs" id="navTabs">
     <button class="nav-tab active" data-nav="layout">桌面布局</button>
     <button class="nav-tab" data-nav="weather">天气</button>
     <button class="nav-tab" data-nav="quick">快捷访问</button>
+    <button class="nav-tab" data-nav="schedule">日程</button>
   </nav>
 
   <section class="nav-panel" id="navLayout" data-nav-panel="layout">
@@ -403,6 +477,33 @@
         增删会实时同步到桌面上的「快捷访问」面板。
         数据存在项目里的 <code>shortcuts.json</code>，只在本机生效。
       </div>
+    </div>
+  </section>
+
+  <section class="nav-panel" id="navSchedule" data-nav-panel="schedule" hidden>
+    <div class="card">
+      <h2>添加日程</h2>
+      <div class="sched-form">
+        <input id="schedTitle" placeholder="标题，例如：项目评审">
+        <input id="schedStart" type="datetime-local" aria-label="开始时间">
+        <input id="schedEnd" type="datetime-local" aria-label="结束时间">
+        <input id="schedNotes" placeholder="备注（可选）">
+        <button id="schedAdd">添加</button>
+      </div>
+      <div class="status" id="schedStatus"></div>
+      <div class="hint">
+        日程后端由系统自启动；这个网页本身仍只在 <code>start.sh</code> 启动配置服务后才可访问。
+        允许日程时间重叠，不做互斥检查。
+      </div>
+    </div>
+    <div class="card">
+      <h2>日程视图</h2>
+      <div class="tabs">
+        <button class="tab active" data-sched-view="calendar">日程表</button>
+        <button class="tab" data-sched-view="board">看板</button>
+        <button class="ghost" id="schedRefresh" style="margin-left:auto">刷新</button>
+      </div>
+      <div id="schedContent"><div class="empty">读取日程中…</div></div>
     </div>
   </section>
 
@@ -658,7 +759,7 @@ async function loadApps() {
 
 function setTab(tab) {
   scTab = tab;
-  document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
+  document.querySelectorAll("#navQuick .tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
   $("scTarget").placeholder = TARGET_PLACEHOLDER[tab];
   $("scBrowse").hidden = tab !== "file";
   if (tab === "app") { loadApps(); $("scTarget").setAttribute("list", "appList"); }
@@ -666,7 +767,7 @@ function setTab(tab) {
   renderShortcuts();
 }
 
-document.querySelectorAll(".tab").forEach((b) => {
+document.querySelectorAll("#navQuick .tab").forEach((b) => {
   b.onclick = () => setTab(b.dataset.tab);
 });
 $("scAdd").onclick = addShortcut;
@@ -725,6 +826,320 @@ $("fbPickDir").onclick = () => {
 $("fbModal").addEventListener("click", (e) => {
   if (e.target === $("fbModal")) $("fbModal").classList.remove("show");
 });
+
+
+// ============================================================ 日程
+const SCHEDULE_API = "http://127.0.0.1:8771";
+let scheduleItems = [];
+let scheduleView = "calendar";
+let scheduleMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+let scheduleError = "";
+
+function schedPad(n) {
+  return String(n).padStart(2, "0");
+}
+function schedDateKey(d) {
+  return `${d.getFullYear()}-${schedPad(d.getMonth() + 1)}-${schedPad(d.getDate())}`;
+}
+function schedMonthOf(d) {
+  return new Date(d.getFullYear(), d.getMonth(), 1);
+}
+function schedDatetimeLocal(d) {
+  return `${schedDateKey(d)}T${schedPad(d.getHours())}:${schedPad(d.getMinutes())}`;
+}
+let scheduleSelectedDate = schedDateKey(new Date());
+const SCHEDULE_DAY_NAMES = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+
+function schedDayItems(key) {
+  return (scheduleItems || [])
+    .filter((it) => String(it.start_at || "").slice(0, 10) === key)
+    .sort((a, b) => String(a.start_at).localeCompare(String(b.start_at)));
+}
+function schedTimeText(item) {
+  const start = String(item.start_at || "").slice(11, 16);
+  if (!start)
+    return "";
+  const end = item.end_at ? String(item.end_at) : "";
+  if (!end)
+    return start;
+  const endTime = end.slice(11, 16);
+  if (end.slice(0, 10) === String(item.start_at).slice(0, 10))
+    return `${start}–${endTime}`;
+  return `${start}–${end.slice(5, 10)} ${endTime}`;
+}
+function schedMetaText(item) {
+  return `${String(item.start_at || "").slice(5, 10)} ${schedTimeText(item)}`;
+}
+function schedDateLabel(key) {
+  const d = new Date(key + "T00:00:00");
+  if (Number.isNaN(d.getTime()))
+    return key;
+  return `${key} ${SCHEDULE_DAY_NAMES[d.getDay()]}`;
+}
+function schedAgendaItem(item) {
+  const done = item.status === "done";
+  return `<label class="sched-agenda-item${done ? " done" : ""}">` +
+    `<input type="checkbox" data-sched-check="${item.id}" ${done ? "checked" : ""}>` +
+    `<span class="t">${escHtml(schedTimeText(item))}</span>` +
+    `<span class="tt" title="${escHtml(item.title)}">${escHtml(item.title)}</span>` +
+    `</label>`;
+}
+function schedCardHtml(item) {
+  const done = item.status === "done";
+  let move = "";
+  if (item.status === "todo")
+    move = `<button class="sched-mini" data-sched-move="${item.id}" data-status="doing">开始</button>`;
+  else if (item.status === "doing")
+    move = `<button class="sched-mini" data-sched-move="${item.id}" data-status="todo">退回待办</button>`;
+  else
+    move = `<button class="sched-mini" data-sched-move="${item.id}" data-status="todo">重新打开</button>`;
+  return `<div class="sched-card${done ? " done" : ""}">` +
+    `<div class="sched-card-top">` +
+      `<input type="checkbox" data-sched-check="${item.id}" ${done ? "checked" : ""}>` +
+      `<span class="sched-card-title">${escHtml(item.title)}</span>` +
+      `<button class="sched-del" data-sched-delete="${item.id}" title="删除">×</button>` +
+    `</div>` +
+    `<div class="sched-card-meta">${escHtml(schedMetaText(item))}</div>` +
+    (item.notes ? `<div class="sched-card-notes">${escHtml(item.notes)}</div>` : "") +
+    `<div class="sched-card-actions">${move}</div>` +
+    `</div>`;
+}
+function schedCalendarHtml() {
+  const y = scheduleMonth.getFullYear();
+  const m = scheduleMonth.getMonth();
+  const todayKey = schedDateKey(new Date());
+  const first = new Date(y, m, 1);
+  const startOffset = (first.getDay() + 6) % 7;
+  const weekdays = ["一", "二", "三", "四", "五", "六", "日"]
+    .map((d) => `<div>${d}</div>`).join("");
+  let cells = "";
+  for (let i = 0; i < 42; i++) {
+    const d = new Date(y, m, 1 - startOffset + i);
+    const key = schedDateKey(d);
+    const count = schedDayItems(key).length;
+    const cls = ["sched-day"];
+    if (d.getMonth() !== m) cls.push("other");
+    if (key === scheduleSelectedDate) cls.push("selected");
+    if (key === todayKey) cls.push("today");
+    cells += `<button class="${cls.join(" ")}" data-sched-day="${key}">` +
+      `<span class="dnum">${d.getDate()}</span>` +
+      (count ? `<span class="dot">${count}</span>` : "") +
+      `</button>`;
+  }
+  const items = schedDayItems(scheduleSelectedDate);
+  const agenda = items.length
+    ? items.map(schedAgendaItem).join("")
+    : `<div class="empty">这一天没有日程</div>`;
+  return `<div class="sched-subbar">` +
+    `<button class="sched-mini" data-sched-action="prev">‹</button>` +
+    `<div class="sched-month">${y}年${m + 1}月</div>` +
+    `<button class="sched-mini" data-sched-action="next">›</button>` +
+    `<button class="sched-mini" data-sched-action="today">今天</button>` +
+    `</div>` +
+    `<div class="sched-weekdays">${weekdays}</div>` +
+    `<div class="sched-grid">${cells}</div>` +
+    `<div class="sched-agenda">` +
+      `<div class="sched-agenda-title"><strong>${escHtml(schedDateLabel(scheduleSelectedDate))}</strong>` +
+      `<span>${items.length} 个日程</span></div>` +
+      agenda +
+    `</div>`;
+}
+function schedBoardHtml() {
+  const defs = [["todo", "待办"], ["doing", "进行中"], ["done", "已完成"]];
+  const cols = defs.map(([status, label]) => {
+    const items = (scheduleItems || [])
+      .filter((it) => it.status === status)
+      .sort((a, b) => String(a.start_at).localeCompare(String(b.start_at)));
+    const body = items.length
+      ? items.map(schedCardHtml).join("")
+      : `<div class="empty">暂无</div>`;
+    return `<div class="sched-col" data-status="${status}">` +
+      `<div class="sched-col-head"><span>${label}</span><span>${items.length}</span></div>` +
+      `${body}</div>`;
+  }).join("");
+  return `<div class="sched-board">${cols}</div>`;
+}
+function renderSchedule() {
+  const box = $("schedContent");
+  if (!box)
+    return;
+  if (scheduleError) {
+    box.innerHTML = `<div class="empty" style="color:#ff8a8a">${escHtml(scheduleError)}</div>`;
+    return;
+  }
+  box.innerHTML = scheduleView === "calendar" ? schedCalendarHtml() : schedBoardHtml();
+}
+function schedMockHtml() {
+  const rows = (scheduleItems || [])
+    .slice()
+    .sort((a, b) => String(a.start_at).localeCompare(String(b.start_at)))
+    .slice(0, 5)
+    .map((it) => `<div class="mock-sc-row"><span class="t">${escHtml(schedMetaText(it))}</span>` +
+      `<span>${escHtml(it.title)}</span></div>`)
+    .join("");
+  return `<div class="mock-panel mock-sc"><div class="mock-sc-head">日程</div>` +
+    (rows || `<div class="mock-sc-empty">还没有日程</div>`) + `</div>`;
+}
+
+async function schedApi(method, path, body) {
+  const init = {method, headers: {}};
+  if (body !== undefined) {
+    init.headers["Content-Type"] = "application/json";
+    init.body = JSON.stringify(body);
+  }
+  const r = await fetch(SCHEDULE_API + path, init);
+  let j = {};
+  try { j = await r.json(); } catch { /* 保留空对象 */ }
+  if (!r.ok || j.ok === false)
+    throw new Error(j.error || `HTTP ${r.status}`);
+  return j;
+}
+async function loadSchedules() {
+  try {
+    const j = await schedApi("GET", "/api/schedules");
+    scheduleItems = Array.isArray(j.schedules) ? j.schedules : [];
+    scheduleError = "";
+  } catch (e) {
+    scheduleError = "无法连接日程服务：" + e.message;
+  }
+  renderSchedule();
+  if (layoutState)
+    renderLayout();
+}
+function setSchedStatus(text, kind) {
+  const el = $("schedStatus");
+  if (!el)
+    return;
+  el.textContent = text || "";
+  el.className = "status" + (kind ? " " + kind : "");
+}
+function schedInitForm() {
+  const now = new Date();
+  const start = new Date(now);
+  start.setSeconds(0, 0);
+  if (now.getMinutes() < 30)
+    start.setMinutes(30);
+  else
+    start.setHours(start.getHours() + 1, 0, 0, 0);
+  const end = new Date(start.getTime() + 3600 * 1000);
+  $("schedStart").value = schedDatetimeLocal(start);
+  $("schedEnd").value = schedDatetimeLocal(end);
+}
+async function addScheduleFromWeb() {
+  const title = $("schedTitle").value.trim();
+  const start = $("schedStart").value;
+  const end = $("schedEnd").value;
+  const notes = $("schedNotes").value.trim();
+  if (!title) { setSchedStatus("先填标题", "bad"); return; }
+  if (!start) { setSchedStatus("先选开始时间", "bad"); return; }
+  const button = $("schedAdd");
+  button.disabled = true;
+  setSchedStatus("添加中…");
+  try {
+    await schedApi("POST", "/api/schedules", {
+      title,
+      start_at: start,
+      end_at: end || null,
+      notes,
+    });
+    const startDate = new Date(start);
+    if (!Number.isNaN(startDate.getTime())) {
+      scheduleSelectedDate = schedDateKey(startDate);
+      scheduleMonth = schedMonthOf(startDate);
+    }
+    $("schedTitle").value = "";
+    $("schedNotes").value = "";
+    await loadSchedules();
+    setSchedStatus("已添加", "ok");
+  } catch (e) {
+    setSchedStatus("添加失败：" + e.message, "bad");
+  } finally {
+    button.disabled = false;
+  }
+}
+async function setScheduleStatus(id, status) {
+  try {
+    await schedApi("PATCH", `/api/schedules/${id}`, {status});
+    await loadSchedules();
+  } catch (e) {
+    setSchedStatus("更新失败：" + e.message, "bad");
+    await loadSchedules();
+  }
+}
+function schedSetMonthSelected() {
+  const now = new Date();
+  const sameMonth = scheduleMonth.getFullYear() === now.getFullYear()
+    && scheduleMonth.getMonth() === now.getMonth();
+  scheduleSelectedDate = sameMonth
+    ? schedDateKey(now)
+    : schedDateKey(new Date(scheduleMonth.getFullYear(), scheduleMonth.getMonth(), 1));
+}
+function schedBindEvents() {
+  const box = $("schedContent");
+  if (!box)
+    return;
+  box.addEventListener("click", async (ev) => {
+    const day = ev.target.closest("[data-sched-day]");
+    if (day) {
+      scheduleSelectedDate = day.dataset.schedDay;
+      const [y, m] = scheduleSelectedDate.split("-").map(Number);
+      if (y && m)
+        scheduleMonth = new Date(y, m - 1, 1);
+      renderSchedule();
+      return;
+    }
+    const action = ev.target.closest("[data-sched-action]");
+    if (action) {
+      const now = new Date();
+      if (action.dataset.schedAction === "prev")
+        scheduleMonth = new Date(scheduleMonth.getFullYear(), scheduleMonth.getMonth() - 1, 1);
+      else if (action.dataset.schedAction === "next")
+        scheduleMonth = new Date(scheduleMonth.getFullYear(), scheduleMonth.getMonth() + 1, 1);
+      else if (action.dataset.schedAction === "today") {
+        scheduleMonth = schedMonthOf(now);
+        scheduleSelectedDate = schedDateKey(now);
+      }
+      if (action.dataset.schedAction === "prev" || action.dataset.schedAction === "next")
+        schedSetMonthSelected();
+      renderSchedule();
+      return;
+    }
+    const move = ev.target.closest("[data-sched-move]");
+    if (move) {
+      await setScheduleStatus(Number(move.dataset.schedMove), move.dataset.status);
+      return;
+    }
+    const del = ev.target.closest("[data-sched-delete]");
+    if (del) {
+      const id = Number(del.dataset.schedDelete);
+      if (!window.confirm("删除这个日程？"))
+        return;
+      try {
+        await schedApi("DELETE", `/api/schedules/${id}`);
+        await loadSchedules();
+        setSchedStatus("已删除", "ok");
+      } catch (e) {
+        setSchedStatus("删除失败：" + e.message, "bad");
+      }
+    }
+  });
+  box.addEventListener("change", (ev) => {
+    const cb = ev.target.closest("[data-sched-check]");
+    if (!cb)
+      return;
+    setScheduleStatus(Number(cb.dataset.schedCheck), cb.checked ? "done" : "todo");
+  });
+}
+const schedTabs = document.querySelectorAll("#navSchedule [data-sched-view]");
+schedTabs.forEach((b) => b.addEventListener("click", () => {
+  scheduleView = b.dataset.schedView;
+  schedTabs.forEach((x) => x.classList.toggle("active", x === b));
+  renderSchedule();
+}));
+$("schedRefresh").addEventListener("click", () => loadSchedules());
+$("schedAdd").addEventListener("click", addScheduleFromWeb);
+schedBindEvents();
+schedInitForm();
 
 // ============================================================ 桌面布局
 let layoutState = null;
@@ -812,6 +1227,8 @@ function buildMock(comp) {
     return weatherMockHtml();
   if (comp.id === "quick-access")
     return quickMockHtml();
+  if (comp.id === "schedule")
+    return schedMockHtml();
   return `<div class="mock-panel" style="padding:10px;color:#cfe8ff;">${escHtml(comp.name)}</div>`;
 }
 
@@ -848,6 +1265,9 @@ const INSPECTOR_STYLE_FIELDS = {
   ],
   "quick-access": [
     {key: "accent", label: "标题 / 图标强调色", kind: "color"},
+  ],
+  "schedule": [
+    {key: "accent", label: "按钮 / 选中强调色", kind: "color"},
   ],
 };
 
@@ -1342,6 +1762,8 @@ function setNavTab(name) {
     renderLayout();
     loadLayout();
   }
+  if (name === "schedule")
+    loadSchedules();
 }
 
 document.querySelectorAll(".nav-tab").forEach((b) => {
@@ -1363,6 +1785,7 @@ window.addEventListener("resize", () => {
   await loadShortcuts();
   await loadWeatherJson();
   await loadLayout();
+  await loadSchedules();
 })();
 </script>
 </body>

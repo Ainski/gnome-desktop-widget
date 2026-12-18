@@ -1,0 +1,9 @@
+{
+  "http_host": "127.0.0.1",
+  "http_port": 8771,
+  "db_host": "127.0.0.1",
+  "db_port": 3306,
+  "db_user": "schedule_app",
+  "db_password": "change-me",
+  "db_name": "desktop_schedule"
+}

@@ -1,0 +1,8 @@
+{
+  "uuid": "schedule@local",
+  "name": "Schedule",
+  "description": "桌面日程挂件：日程表 / 看板双视图，右上角可直接添加日程。数据来自本机 MySQL 日程服务。",
+  "shell-version": ["50"],
+  "version": 1,
+  "url": "https://github.com/Ainski/gnome-desktop-widget"
+}

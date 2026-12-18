@@ -1,9 +1,9 @@
 # desktop-widget
 
-一套自写的 GNOME Shell 桌面挂件：**时钟 + 天气**、**快捷访问**，以及一个本地网页布局编辑器。
-网页里有「桌面布局 / 天气 / 快捷访问」三个标签页：在布局标签页里，可以选中组件调整位置、尺寸、
-锁定状态和颜色等窗口属性，也可以添加或移除组件。布局和属性写入
-`~/.config/desktop-widget/layout.json`，桌面上的两个扩展会实时应用。
+一套自写的 GNOME Shell 桌面挂件：**时钟 + 天气**、**快捷访问**、**日程**，以及本地网页布局编辑器。
+网页里有「桌面布局 / 天气 / 快捷访问 / 日程」四个标签页：布局页可以选中组件调整位置、尺寸、
+锁定状态和颜色等窗口属性，也可以添加或移除组件。日程使用独立的 MySQL 后端，桌面日程挂件和
+网页日程页共用同一份数据；日程后端由 systemd 用户服务自启动，配置网页仍然只由 `start.sh` 手动启动。
 
 > A self-written GNOME Shell desktop widget suite with a local web layout editor.
 > Tested on GNOME Shell 50 / Ubuntu 26.04 / Wayland.
@@ -14,21 +14,26 @@
 
 - **桌面挂件 `desktop-widget@local`**：190×190 Cairo 模拟表盘 + 4×2 天气表格，天气数据精确到区县；
 - **快捷访问 `quick-access@local`**：常用网址 / 文件 / 应用的一键入口，列表可滚动；
-- **小标签页**：桌面布局、天气、快捷访问三个功能分成顶部标签，快捷访问内部再分网址 / 文件 / 应用；
+- **日程 `schedule@local`**：月历 + 选中日期日程列表，以及「待办 / 进行中 / 已完成」看板；右上角 ＋ 打开桌面弹窗添加日程；
+- **日程后端**：Python 本地服务监听 `127.0.0.1:8771`，数据存本机 MySQL；允许时间重叠，不做互斥锁；
+- **日程网页**：配置网页新增「日程」标签，可添加、勾选、改状态、删除，也是日历 / 看板两种视图；这个页面只在配置服务手动启动后可访问；
+- **小标签页**：桌面布局、天气、快捷访问、日程四个功能分成顶部标签，快捷访问内部再分网址 / 文件 / 应用；
 - **桌面布局**：蒙版按主显示器像素缩放，拖动改位置，拖右下角改大小；松手自动保存；
 - **天气文字滚动**：天气表格里的文字超出列宽时，鼠标悬停到那一格会自动横向平滑滚动，移开恢复居中；
 - **窗口属性**：选中组件后可调位置 / 尺寸、锁定、整窗不透明度、背景色 / 透明度、边框色 / 透明度 / 宽度、
   圆角、文字颜色；天气组件还能调表盘底色 / 边圈 / 刻度 / 指针 / 秒针颜色，快捷访问可调标题 / 图标强调色；
-- **组件开关**：在网页上移除 / 添加两个组件，对应 `gnome-extensions disable/enable`，立即生效；
+- **组件开关**：在网页上移除 / 添加三个组件，对应 `gnome-extensions disable/enable`，立即生效；
 - **自动同步**：布局标签页每 4 秒读取一次布局，Shell 里拖动组件后网页也会跟着更新；
-- **共享公共库**：拖动、布局、存储、主题色都在 `extension/shared/`，两个扩展不复制代码；
-- **纯本地**：Python 标准库 HTTP 服务，只监听 `127.0.0.1`，没有第三方 Python 依赖。
+- **共享公共库**：拖动、布局、存储、主题色都在 `extension/shared/`，三个扩展不复制代码；
+- **本地运行**：配置服务只监听 `127.0.0.1:8770`，只用标准库；日程后端只监听 `127.0.0.1:8771`，用 PyMySQL 连本机 MySQL；
+- **自启动**：日程后端是 `systemd --user` 单元，开机后随用户会话启动；配置服务 `app.py` 没有自启动单元，必须通过 `start.sh` 启动。
 
 ## 环境要求
 
 - Ubuntu 26.04 / GNOME Shell 50（其他版本未测试；扩展使用了 Shell 内部 API）；
 - Wayland 会话（本项目在 Wayland 下开发、测试）；
-- Python 3.10+（只使用标准库）；
+- Python 3.10+；日程后端需要 `PyMySQL`（本机使用 conda `dsh` 环境）；
+- MySQL 8.x（本机 `mysql` 服务已启用，数据库 `desktop_schedule` 与专用账号 `schedule_app`）；
 - `curl`、`jq`（`weather.sh` 联网取天气）；
 - `gjs`（仅开发工具 `extension/tools/` 需要）；
 - 可选：`hot-reload@thesalaty.github.io` 开发热重载扩展。
@@ -39,38 +44,92 @@
 ## 安装
 
 ```bash
-git clone https://github.com/Ainski/gnome-desktop-widget.git desktop-widget
-cd desktop-widget
+git clone https://github.com/Ainski/gnome-desktop-widget.git ~/data/Projects/desktop-widget
+cd ~/data/Projects/desktop-widget
 
-# 1. 安装两个扩展；同时写入 ~/.config/desktop-widget/paths.json
+# 1. 安装三个扩展；同时写入 ~/.config/desktop-widget/paths.json
 ./extension/install.sh
 
 # 2. 首次启用
 gnome-extensions enable desktop-widget@local
 gnome-extensions enable quick-access@local
+gnome-extensions enable schedule@local
 
 # 3. 首次安装后注销并重新登录（Wayland 下不能只重启 Shell）
 #    登录后确认：
 gnome-extensions info desktop-widget@local
 gnome-extensions info quick-access@local
+gnome-extensions info schedule@local
 
-# 4. 启动本地网页（会自动打开 http://127.0.0.1:8770）
+# 4. 配置日程后端（只做一次，见下一节）
+
+# 5. 启动配置网页（会自动打开 http://127.0.0.1:8770）
 ./start.sh
 ```
 
 - `start.sh` 自动寻找 `python3`；也可以用 `WW_PY=/path/to/python ./start.sh` 指定解释器；
-- 换端口：`WW_PORT=8771 ./start.sh`；
+- 换端口：`WW_PORT=8888 ./start.sh`（不要再占用日程后端的 8771）；
 - 改完源码后重新跑 `./extension/install.sh`；装了热重载扩展时无需注销，否则仍需注销重登；
 - 安装脚本会把 `extension/shared/theme.css` 内联进安装后的 `stylesheet.css`（St 的 `@import` 在本机不生效）；
-- 项目改名 / 移动目录后，重新跑一次 `./extension/install.sh` 更新 `paths.json` 即可。
+- 项目改名 / 移动目录后，重新跑一次 `./extension/install.sh` 更新 `paths.json`；日程服务的 systemd 单元里也写死了当前路径，需要同步改。
 
 首次运行如果缺少 `config.json`，服务会自动生成一份默认城市配置；`shortcuts.json` 为空也可以从页面添加。
-仓库里提供了两个可选示例：
+仓库里提供了三个可选示例：
 
 ```bash
 cp config.example.json config.json
 cp shortcuts.example.json shortcuts.json
+cp schedule_config.example.json ~/.config/desktop-schedule/config.json
 ```
+
+### 日程后端（MySQL + systemd 自启动）
+
+日程后端由 `schedule_server.py` 提供，监听 `127.0.0.1:8771`；它不提供网页（网页在配置服务里），
+只提供 JSON API。数据库是本机 MySQL 的 `desktop_schedule` 库，启动时自动建 `schedules` 表。
+
+1. 本机 MySQL 的 root 默认是 `auth_socket`，用 `sudo mysql` 创建专用库和账号：
+
+```bash
+sudo mysql <<'SQL'
+CREATE DATABASE IF NOT EXISTS desktop_schedule
+  CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER IF NOT EXISTS 'schedule_app'@'localhost' IDENTIFIED BY 'CHANGE_ME';
+ALTER USER 'schedule_app'@'localhost' IDENTIFIED BY 'CHANGE_ME';
+CREATE USER IF NOT EXISTS 'schedule_app'@'127.0.0.1' IDENTIFIED BY 'CHANGE_ME';
+ALTER USER 'schedule_app'@'127.0.0.1' IDENTIFIED BY 'CHANGE_ME';
+GRANT ALL PRIVILEGES ON desktop_schedule.* TO 'schedule_app'@'localhost';
+GRANT ALL PRIVILEGES ON desktop_schedule.* TO 'schedule_app'@'127.0.0.1';
+FLUSH PRIVILEGES;
+SQL
+```
+
+2. 写服务配置（密码不要提交到仓库）：
+
+```bash
+mkdir -p ~/.config/desktop-schedule
+cp schedule_config.example.json ~/.config/desktop-schedule/config.json
+chmod 600 ~/.config/desktop-schedule/config.json
+$EDITOR ~/.config/desktop-schedule/config.json   # 把 db_password 改成上面 CHANGE_ME 的值
+```
+
+3. 安装并启用用户服务：
+
+```bash
+# systemd 单元里的路径按 ~/data/Projects/desktop-widget 写的；换了目录要改
+cp systemd/desktop-schedule.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now desktop-schedule.service
+systemctl --user status desktop-schedule.service --no-pager
+curl --noproxy '*' http://127.0.0.1:8771/api/health
+```
+
+- 这个单元是 `systemd --user`，开机后随用户会话启动；如果希望**未登录也启动**，需要
+  `sudo loginctl enable-linger "$USER"`（本机已经开启）；
+- 当前使用的 dsh 环境如果没有 `PyMySQL`：`$HOME/applications/miniconda3/envs/dsh/bin/python -m pip install pymysql`；
+- 原有的配置服务 `app.py` **没有** systemd 单元，不会自启动；只通过 `./start.sh` 启动；
+- 日程服务自启动后，即使配置网页没开，桌面挂件也会持续读取数据；网页日程标签仍然只在
+  `./start.sh` 启动配置服务后才可用；
+- 重新加载：`systemctl --user restart desktop-schedule.service`；看日志：`journalctl --user -u desktop-schedule.service -f`。
 
 ## 使用
 
@@ -79,8 +138,8 @@ cp shortcuts.example.json shortcuts.json
 - 顶部的组件标签显示当前组件的尺寸，按钮为「移除」/「添加」；
 - 在蒙版里**点一下组件**选中它，右侧会出现属性面板；按住组件拖动改位置，拖**右下角**改大小；松手自动保存；
 - 蒙版尺寸来自主显示器（`screen.json`）；坐标是主显示器内的相对像素，左上角为 `(0, 0)`；
-- 两个组件的默认窗口尺寸统一为 `336×380`；天气组件最小 `260×380`，快捷访问最小 `220×160`，超出屏幕会自动夹回；
-- 蒙版是**按真实坐标和尺寸绘制的近似预览**（时钟、天气表格、快捷访问条目），不是桌面截图；
+- 天气 / 快捷访问默认 `336×380`，日程默认 `420×560`；天气最小 `260×380`，快捷访问最小 `220×160`，日程最小 `300×360`，超出屏幕会自动夹回；
+- 蒙版是**按真实坐标和尺寸绘制的近似预览**（时钟、天气表格、快捷访问条目、日程缩略图），不是桌面截图；
 - 布局标签页每 4 秒同步一次外部变化，所以直接在 Shell 里拖动也会反映到网页；切到其他标签页时暂停；
 - 写文件：`~/.config/desktop-widget/layout.json`；扩展监听它并实时应用。
 
@@ -95,8 +154,9 @@ cp shortcuts.example.json shortcuts.json
 | 窗口外观 | 整窗不透明度、面板背景色 / 透明度、边框颜色 / 透明度 / 宽度、圆角、文字颜色 |
 | 表盘（天气） | 表盘底色、边圈、刻度、时针 / 分针、秒针颜色 |
 | 强调色（快捷访问） | 标题 / 图标强调色 |
+| 强调色（日程） | 视图按钮 / 选中日期 / 勾选 / 加号强调色 |
 
-- 修改通过 `POST /api/layout` 写进 `layout.json`，两个扩展的 `LayoutWatcher` 会实时应用；
+- 修改通过 `POST /api/layout` 写进 `layout.json`，三个扩展的 `LayoutWatcher` 会实时应用；
 - “恢复默认外观”会把该组件的颜色 / 边框 / 圆角恢复成 `app.py` 的默认值；
 - 颜色属性存在 `layout.json` 的 `style` 里，**优先于**公共 `theme.css`；`theme.css` 继续提供悬停 / 错误 / 分隔线等通用样式，网页自身的配色在 `static/index.html` 的 CSS 变量里；
 - 组件 id 与扩展 UUID 的对应关系、默认值、最小尺寸登记在 `app.py` 的 `COMPONENTS` 和 `STYLE_DEFAULTS`。
@@ -123,36 +183,56 @@ cp shortcuts.example.json shortcuts.json
 - `shortcuts.json` 变化后，快捷访问扩展 250ms 内重建面板；
 - 数据在项目根目录的 `shortcuts.json`，可直接编辑或通过网页维护。
 
-### 4. 添加 / 移除组件
+### 4. 日程（第四个标签 / 桌面日程挂件）
+
+- 网页「日程」标签：顶部表单填标题、开始 / 结束时间、备注，点「添加」；下方可在「日程表」和「看板」之间切换；
+- 网页日程表：月历 + 选中日期的日程列表；日期上的小点时该日有日程；点日期切换；
+- 网页看板：「待办 / 进行中 / 已完成」三列；复选框可勾选完成（取消勾选回到待办），每张卡片还有「开始 / 退回待办 / 重新打开」按钮；
+- 桌面 `schedule@local` 挂件也有同样的月历 / 看板双视图，右上角 **＋** 打开 Shell 弹窗，直接填标题、开始、结束、备注并添加；
+- 桌面和网页的数据完全同步：都走 `127.0.0.1:8771/api/schedules`；
+- 任意两条日程的时间可以重叠，**没有互斥锁**；只校验标题非空、结束不早于开始；
+- 状态只有 `todo` / `doing` / `done`；勾选会把状态改为 `done`，取消勾选改回 `todo`；
+- 日程后端是用户的 systemd 服务（`desktop-schedule.service`），开机自启；配置网页本身不随系统启动，
+  日程网页也就只在运行 `./start.sh` 后可见。
+
+![网页日程管理](docs/screenshot-schedule.png)
+
+### 5. 添加 / 移除组件
 
 网页上的按钮会调用 `gnome-extensions enable/disable`，然后刷新布局。
-当前内置两个组件（见 `app.py` 的 `COMPONENTS` 表）：
+当前内置三个组件（见 `app.py` 的 `COMPONENTS` 表）：
 
 | id | 名称 | 扩展 UUID |
 |---|---|---|
 | `desktop-widget` | 时钟 + 天气 | `desktop-widget@local` |
 | `quick-access` | 快捷访问 | `quick-access@local` |
+| `schedule` | 日程 | `schedule@local` |
 
 添加 / 移除只是在开关扩展；布局条目保留，重新添加会回到原来的位置。
-想新增第三种组件，需要写对应的扩展并在 `app.py` 的 `COMPONENTS` 里登记；详见
+想新增组件，需要写对应的扩展并在 `app.py` 的 `COMPONENTS` 里登记；详见
 [extension/README.md](extension/README.md)。
 
 ## 项目结构
 
 ```
 desktop-widget/
-├── app.py                  # 本地 HTTP 服务：配置、快捷访问、布局、组件开关
-├── static/index.html       # 单页前端（内联 CSS / JS，无框架）
+├── app.py                  # 手动启动的配置网页 / 本地 HTTP 服务（8770）
+├── schedule_server.py      # 自启动的日程后端 / MySQL API（8771）
+├── systemd/desktop-schedule.service  # 用户 systemd 单元模板
+├── static/index.html       # 单页前端（布局 / 天气 / 快捷访问 / 日程，无框架）
 ├── weather.sh              # 天气抓取；默认 Pango markup，--json 给扩展
-├── start.sh                # 启动服务
+├── start.sh                # 手动启动配置服务
 ├── city.js                 # 中国天气网城市表
 ├── config.example.json     # 天气城市示例
 ├── shortcuts.example.json  # 快捷访问示例
+├── schedule_config.example.json # 日程后端配置示例
 ├── docs/screenshot.png     # 网页布局编辑器截图
+├── docs/screenshot-schedule.png # 网页日程管理截图
 ├── extension/
-│   ├── shared/             # 两个扩展共用的 JS / CSS 工具库
+│   ├── shared/             # 三个扩展共用的 JS / CSS 工具库
 │   ├── desktop-widget@local/
 │   ├── quick-access@local/
+│   ├── schedule@local/      # 日程表 / 看板挂件
 │   ├── tools/              # Cairo 预览 / 表格检查 / CSS 内联脚本
 │   ├── install.sh
 │   └── README.md           # 扩展开发、调试、部署、热重载
@@ -161,6 +241,7 @@ desktop-widget/
 
 `config.json`、`shortcuts.json` 是个人数据，已写进 `.gitignore`，不会提交到仓库。
 `layout.json` / `screen.json` / `paths.json` 位于 `~/.config/desktop-widget/`，同样不在仓库里。
+日程的数据库密码在 `~/.config/desktop-schedule/config.json`，不要提交；仓库只保留示例。
 
 ## 配置与数据文件
 
@@ -202,6 +283,16 @@ desktop-widget/
         "borderWidth": 1, "radius": 16, "opacity": 1,
         "text": "#e8f4ff", "accent": "#7fd4ff"
       }
+    },
+    "schedule": {
+      "x": 475, "y": 461, "w": 420, "h": 560,
+      "locked": false,
+      "style": {
+        "bg": "#0a0e16", "bgAlpha": 0.58,
+        "border": "#78c8ff", "borderAlpha": 0.26,
+        "borderWidth": 1, "radius": 16, "opacity": 1,
+        "text": "#e8f4ff", "accent": "#7fd4ff"
+      }
     }
   }
 }
@@ -229,6 +320,22 @@ desktop-widget/
 | POST | `/api/layout` | `{components:{id:{x,y,w,h,locked?,style?}}}`，保存布局 / 窗口属性 |
 | POST | `/api/components/toggle` | `{id,enabled}`，添加 / 移除组件 |
 
+### 日程后端 HTTP 接口（端口 8771）
+
+日程服务只返回 JSON，不提供网页；网页在配置服务的「日程」标签里。所有接口都允许跨域，
+方便 `127.0.0.1:8770` 的配置网页调用；只监听回环地址。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/health` | 数据库可用性 |
+| GET | `/api/schedules?from=&to=&status=` | 列表，按 `start_at` 排序；`from` / `to` 支持日期或本地时间，`status` 为 `todo` / `doing` / `done` |
+| POST | `/api/schedules` | `{title, start_at, end_at?, notes?, status?}`，添加日程 |
+| PATCH | `/api/schedules/<id>` | 修改任意字段；勾选完成就是 `{status:"done"}` |
+| DELETE | `/api/schedules/<id>` | 删除 |
+
+时间按 `Asia/Shanghai` 本地时间处理；`start_at` / `end_at` 支持 `YYYY-MM-DD HH:MM` 或 ISO 8601。
+服务不做日程间的时间互斥检查；只校验标题非空、结束时间不早于开始时间。
+
 ## 开发
 
 扩展相关的调试、热重载、主题色、共享库约定见
@@ -241,17 +348,20 @@ gjs -m extension/tools/preview-clock.js
 # 看天气表格行
 gjs -m extension/tools/inspect-weather.js
 
-# 看两个扩展日志
-journalctl --user -b -o cat | grep -iE '\[desktop-widget\]|\[quick-access\]|Hot Reload' | tail -50
+# 看三个扩展日志
+journalctl --user -b -o cat | grep -iE '\[desktop-widget\]|\[quick-access\]|\[schedule\]|Hot Reload' | tail -50
+
+# 看日程后端日志
+journalctl --user -u desktop-schedule.service -f
 ```
 
 ## 贡献
 
 欢迎提 Issue 和 PR。提交前请：
 
-1. 不要提交 `config.json` / `shortcuts.json`（已在 `.gitignore`）；
-2. 改完扩展跑 `./extension/install.sh`，并确认两个扩展状态为 `ACTIVE`；
-3. 截图请使用演示数据；`docs/screenshot.png` 当前使用北京和通用快捷访问示例。
+1. 不要提交 `config.json` / `shortcuts.json` / `~/.config/desktop-schedule/config.json`；
+2. 改完扩展跑 `./extension/install.sh`，并确认三个扩展状态为 `ACTIVE`；
+3. 截图请使用演示数据；`docs/screenshot.png` 当前使用北京和通用快捷访问示例，`docs/screenshot-schedule.png` 使用演示日程。
 
 ## 数据来源与许可
 
@@ -269,6 +379,8 @@ journalctl --user -b -o cat | grep -iE '\[desktop-widget\]|\[quick-access\]|Hot 
 - 添加 / 移除组件依赖 `gnome-extensions` 命令和当前图形会话的 D-Bus，服务要在图形会话里启动；
 - 桌面蒙版只管理**主显示器**；多显示器 / 不同缩放比例下坐标可能需要调整；
 - 蒙版是位置 / 尺寸的近似可视化，不是实时桌面截图；实际字体和主题以 GNOME Shell 为准；
+- 日程后端依赖本机 MySQL 和用户 systemd 会话；数据库配置在 `~/.config/desktop-schedule/config.json`，不随仓库同步；
+- 日程没有时间互斥锁，允许任意重叠；看板只支持勾选和状态按钮，不支持拖动卡片；
 - 天气文字滚动是固定速度的横向平移（2px / 30ms），到两端会短暂停顿并反向；不提供速度配置；
 - 窗口属性里的颜色优先于公共主题；改 `theme.css` 不会覆盖已经写进 `layout.json` 的组件颜色；
   「恢复默认外观」会把颜色重置为 `app.py` 的默认值（不会重新读取 `theme.css`）。

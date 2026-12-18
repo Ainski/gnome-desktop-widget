@@ -1,0 +1,15 @@
+[Unit]
+Description=Desktop schedule backend (local MySQL API)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/data/Projects/desktop-widget
+ExecStart=%h/applications/miniconda3/envs/dsh/bin/python %h/data/Projects/desktop-widget/schedule_server.py
+Restart=on-failure
+RestartSec=3
+Environment=PYTHONUNBUFFERED=1
+TimeoutStopSec=5
+
+[Install]
+WantedBy=default.target

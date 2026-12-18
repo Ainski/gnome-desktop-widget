@@ -1,12 +1,13 @@
 # 桌面扩展：开发 / 调试 / 部署
 
-这个项目有两个独立的 GNOME Shell 扩展，源码都在 `extension/` 下：
+这个项目有三个独立的 GNOME Shell 扩展，源码都在 `extension/` 下：
 
 - `desktop-widget@local` —— 时钟 + 天气挂件（时钟是 Cairo 表盘，天气是 4×2 表格）
 - `quick-access@local` —— 快捷访问面板
+- `schedule@local` —— 日程表 / 看板挂件，右上角可在桌面添加日程（数据来自 `schedule_server.py`）
 
-网页端有一张「桌面蒙版」，可以拖拽移动 / 缩放这两个组件，也可以添加 / 移除组件。
-布局统一存在 `~/.config/desktop-widget/layout.json`，两个扩展都监听这个文件并实时应用。
+网页端有一张「桌面蒙版」，可以拖拽移动 / 缩放这三个组件，也可以添加 / 移除组件。
+布局统一存在 `~/.config/desktop-widget/layout.json`，三个扩展都监听这个文件并实时应用。
 
 **不要直接改 `~/.local/share/gnome-shell/extensions/` 里的副本**。改源码后用 `install.sh` 覆盖。
 
@@ -14,7 +15,7 @@
 
 ```
 extension/
-├── shared/                     # 两个扩展共用的工具库（单一来源）
+├── shared/                     # 三个扩展共用的工具库（单一来源）
 │   ├── appearance.js           # 窗口颜色 / 透明度 / 圆角 / Cairo 调色
 │   ├── debug.js                # createDebug(prefix, {filePath, maxLines})
 │   ├── drag.js                 # DragHelper：鼠标拖动（可 enable/disable）
@@ -39,6 +40,12 @@ extension/
 │   ├── stylesheet.css
 │   └── lib/
 │       └── shared -> ../../shared
+├── schedule@local/             # 日程挂件
+│   ├── metadata.json
+│   ├── extension.js
+│   ├── stylesheet.css
+│   └── lib/
+│       └── shared -> ../../shared
 ├── tools/
 │   ├── preview-clock.js        # 表盘渲染成 PNG
 │   ├── inspect-clock.js        # 打印角度 / 指针落点
@@ -50,22 +57,22 @@ extension/
 
 - 公共代码只写在 `shared/`；各扩展里的 `lib/shared` 是指向它的符号链接；
   `install.sh` 用 `cp -rL` 把共享文件实际复制进扩展目录（热重载要把整个目录带走）；
-- 改 `shared/` 后也要 `./install.sh`，两个扩展会一起更新并热重载。
+- 改 `shared/` 后也要 `./install.sh`，三个扩展会一起更新并热重载。
 
 ## 公用工具库
 
 | 文件 | 导出 | 谁在用 |
 |---|---|---|
-| `appearance.js` | `applyPanelStyle` / `clockColorsFromStyle` / `cssRgba` / `rgbaArray` | 两个扩展 |
-| `debug.js` | `createDebug(prefix, {filePath?, maxLines?})` | 两个扩展 |
-| `drag.js` | `DragHelper(moveActor, {dragActor?, onDrop?})` | desktop-widget（经 DesktopWindow）、quick-access（标题栏） |
-| `geometry.js` | `clampToBounds(x, y, w, h, bounds, margin?)` | 两个扩展 |
-| `layout.js` | `readComponent` / `updateComponent` / `writeScreenSize` / `LayoutWatcher` | 两个扩展 |
-| `layout.js` 的 `readComponent` | 返回 `{x,y,w,h,locked?,style?}` | 两个扩展 |
-| `paths.js` | `projectRoot()` / `projectPath(...parts)` | 两个扩展 |
-| `storage.js` | `readTextFile` / `writeTextFile` / `readJsonFile` / `writeJsonFile` | 两个扩展 |
-| `theme.css` | `.theme-panel`、`.theme-text`、`.theme-accent`、`.theme-error` 等颜色类 | 两个扩展 |
-| `theme.js` | `COLORS`（CSS 字符串 + Cairo 用的 `[r,g,b,a]`）、`CLOCK_ALPHAS` | desktop-widget 的 `lib/clock.js` |
+| `appearance.js` | `applyPanelStyle` / `clockColorsFromStyle` / `cssRgba` / `rgbaArray` | 三个扩展 |
+| `debug.js` | `createDebug(prefix, {filePath?, maxLines?})` | 三个扩展 |
+| `drag.js` | `DragHelper(moveActor, {dragActor?, onDrop?})` | desktop-widget（经 DesktopWindow）、quick-access / schedule（标题栏） |
+| `geometry.js` | `clampToBounds(x, y, w, h, bounds, margin?)` | 三个扩展 |
+| `layout.js` | `readComponent` / `updateComponent` / `writeScreenSize` / `LayoutWatcher` | 三个扩展 |
+| `layout.js` 的 `readComponent` | 返回 `{x,y,w,h,locked?,style?}` | 三个扩展 |
+| `paths.js` | `projectRoot()` / `projectPath(...parts)` | desktop-widget / quick-access |
+| `storage.js` | `readTextFile` / `writeTextFile` / `readJsonFile` / `writeJsonFile` | desktop-widget / quick-access |
+| `theme.css` | `.theme-panel`、`.theme-text`、`.theme-accent`、`.theme-error` 等颜色类 | 三个扩展 |
+| `theme.js` | `COLORS`（CSS 字符串 + Cairo 用的 `[r,g,b,a]`）、`CLOCK_ALPHAS` | desktop-widget / quick-access / schedule |
 | `window.js` | `DesktopWindow(actor, componentId)`，含 `setLocked()` | desktop-widget（以后别的挂件也可用） |
 
 `DragHelper` 的事件协议：`button-press-event` 记下 stage 起点和 actor 的 x/y，
@@ -107,6 +114,16 @@ Shell 内拖动都写它。结构：
         "borderWidth": 1, "radius": 16, "opacity": 1,
         "text": "#e8f4ff", "accent": "#7fd4ff"
       }
+    },
+    "schedule": {
+      "x": 475, "y": 461, "w": 420, "h": 560,
+      "locked": false,
+      "style": {
+        "bg": "#0a0e16", "bgAlpha": 0.58,
+        "border": "#78c8ff", "borderAlpha": 0.26,
+        "borderWidth": 1, "radius": 16, "opacity": 1,
+        "text": "#e8f4ff", "accent": "#7fd4ff"
+      }
     }
   }
 }
@@ -118,7 +135,7 @@ Shell 内拖动都写它。结构：
 - `app.py` 在读取布局时会把默认 `style` 补全并写回 `layout.json`，所以扩展总能拿到完整的
   `style`；网页保存布局后，扩展的 `LayoutWatcher`（150ms 去抖）会重新读文件并应用；
 - Shell 内拖动后，扩展把新的相对 `x/y` 写回 `layout.json`，网页下次读取时能看到；
-- `screen.json` 由 desktop-widget 扩展在主屏尺寸变化时写入，网页端用它作为蒙版尺寸；
+- `screen.json` 由 desktop-widget / schedule 扩展在主屏尺寸变化时写入，网页端用它作为蒙版尺寸；
   如果 `screen.json` 不存在，网页端退回浏览器报告的屏幕尺寸；
 - 旧的 `~/.config/desktop-widget/pos.json` 和 `~/.config/quick-access/pos.json`
   只在 `layout.json` 还没有对应组件时用来做一次迁移，之后不再读取。
@@ -134,15 +151,15 @@ Shell 内拖动都写它。结构：
 | `radius` | 圆角（0–48px） |
 | `opacity` | 整窗不透明度（0–1） |
 | `text` | 文字颜色（天气表格 / 快捷访问条目） |
-| `accent` | 仅快捷访问：标题和图标强调色 |
+| `accent` | 快捷访问（标题 / 图标）和日程（视图按钮 / 选中日期 / 勾选 / 加号）强调色 |
 | `clockFace` / `clockRing` / `clockTick` / `clockHand` / `clockSecond` | 仅天气：表盘各部分颜色；透明度沿用 `CLOCK_ALPHAS` |
 
 - 面板用 `applyPanelStyle()` 设 inline 的 `background-color` / `border-*` / `border-radius` /
   `color` / `opacity`；
 - 天气表格标签、快捷访问名称和图标额外写 inline `color`，避免旧的 `theme-text` /
   `dw-cell` 规则残留时盖住新颜色；
-- `locked: true` 会禁用 `DragHelper`：天气通过 `DesktopWindow.setLocked()`，快捷访问直接
-  `disable()` 标题栏拖动；
+- `locked: true` 会禁用 `DragHelper`：天气通过 `DesktopWindow.setLocked()`，快捷访问和日程
+  直接 `disable()` 标题栏拖动；
 - 颜色 / 透明度存在 `layout.json` 后优先于 `theme.css`；改 `theme.css` 只影响没有
   style 的兜底或通用悬停 / 错误样式。
 
@@ -175,7 +192,7 @@ gnome-extensions enable  desktop-widget@local
 gnome-extensions disable quick-access@local
 ```
 
-两个扩展在 `COMPONENTS` 里登记后才可被管理。想新增一种组件，需要：
+三个扩展在 `COMPONENTS` 里登记后才可被管理。想新增一种组件，需要：
 
 1. 写一个使用同样 layout 约定的扩展；
 2. 在 `app.py` 的 `COMPONENTS` 加一条（uuid、默认 / 最小尺寸）；
@@ -183,9 +200,28 @@ gnome-extensions disable quick-access@local
 
 ### quick-access 的定位
 
-早期版本会扫描背景层去量天气挂件的尺寸。现在拆成两个独立扩展后，
+早期版本会扫描背景层去量天气挂件的尺寸。现在拆成独立扩展后，
 `quick-access` 不再依赖天气挂件，位置和尺寸都从 `layout.json` 的
 `quick-access` 条目读取；没有条目时退回「天气挂件默认位置下方」的默认值。
+
+### 日程挂件（schedule@local）
+
+- 数据来源不是本地 JSON，而是 `http://127.0.0.1:8771/api/schedules`；它由
+  `schedule_server.py` + 本机 MySQL 提供，`desktop-schedule.service` 开机自启动；
+- 布局条目 id 为 `schedule`，默认 `420×560`、最小 `300×360`，样式字段和其它组件一样；
+- 顶部标题区是拖动把手；视图按钮「日程表 / 看板」和右上角「＋」不参与拖动；
+- **日程表**：月历 + 选中日期的日程列表；月份、今天、日期都能点；
+- **看板**：待办 / 进行中 / 已完成三列；每张卡片的复选框 `☐/☑` 直接改 `done/todo`，
+  旁边有「开始 / 退回待办 / 重新打开」状态按钮；不实现拖拽卡片；
+- **添加**：`＋` 创建 `ModalDialog`（`resource:///org/gnome/shell/ui/modalDialog.js`），
+  填标题、开始 `YYYY-MM-DD HH:MM`、结束（可选）、备注；默认按钮是「添加」，Esc 取消；
+- 所有请求走 `Soup.Session`；扩展每 30 秒刷新一次，添加 / 勾选后立即更新本地列表；
+- 桌面和网页共用同一个后端；**没有时间互斥锁**，后端只校验标题和结束时间不早于开始时间；
+- 页面里的月份切换、日期点击、勾选、看板状态按钮全部是本地状态 + PATCH，不会改数据库结构；
+- 依赖失败时内容区显示「无法连接日程服务」，服务恢复后下个刷新周期自动重试。
+
+`schedule_server.py` 的 MySQL 表由服务启动时自动创建；数据库连接配置在
+`~/.config/desktop-schedule/config.json`，不是 `layout.json` 的一部分，也不会被提交。
 
 ## 主题色
 
@@ -229,7 +265,7 @@ import {computeHandAngles} from 'file:///path/to/desktop-widget/extension/deskto
 
 ```bash
 # 查本次开机以来的
-journalctl --user -b -o cat | grep -iE '\[desktop-widget\]|\[quick-access\]|Hot Reload' | tail -50
+journalctl --user -b -o cat | grep -iE '\[desktop-widget\]|\[quick-access\]|\[schedule\]|Hot Reload' | tail -50
 
 # 实时跟（终端开着）
 journalctl --user -b -f -o cat | grep --line-buffered -E '\[desktop-widget\]|\[quick-access\]'
@@ -270,26 +306,28 @@ Looking Glass 只用于查看，不能热重载代码。
 ## 部署（Wayland）
 
 ```bash
-# 1. 安装两个扩展，并写入 paths.json
+# 1. 安装三个扩展，并写入 paths.json
 cd /path/to/desktop-widget
 ./extension/install.sh
 
 # 2. 首次启用（写 dconf）
 gnome-extensions enable desktop-widget@local
 gnome-extensions enable quick-access@local
+gnome-extensions enable schedule@local
 
 # 3. 首次安装后注销并重新登录（Wayland 下不能只重启 Shell）
 #    登录后：
 gnome-extensions info desktop-widget@local     # 看状态是否 ACTIVE
 gnome-extensions info quick-access@local
-journalctl --user -b -o cat | grep -iE '\[desktop-widget\]|\[quick-access\]|Hot Reload' | tail -50
+gnome-extensions info schedule@local
+journalctl --user -b -o cat | grep -iE '\[desktop-widget\]|\[quick-access\]|\[schedule\]|Hot Reload' | tail -50
 ```
 
 安装脚本会做三件事：
 
 1. 把 `paths.json` 写到 `~/.config/desktop-widget/paths.json`，内容是项目根目录；
-   两个扩展通过 `shared/paths.js` 找到 `weather.sh` / `shortcuts.json`，不写死个人路径；
-2. 把两个扩展目录（含 `lib/shared` 实际文件）复制到 Shell 扩展目录；
+   天气 / 快捷访问通过 `shared/paths.js` 找到 `weather.sh` / `shortcuts.json`，日程扩展用固定的本机 API 地址；
+2. 把三个扩展目录（含 `lib/shared` 实际文件）复制到 Shell 扩展目录；
 3. 把 `shared/theme.css` 内联进安装后的 `stylesheet.css`。
 
 只改 `weather.sh`、`config.json`、`shortcuts.json` 这类数据不用重装。
@@ -322,9 +360,11 @@ GNOME Shell 会在 enable 时**自动加载**扩展目录下的 `stylesheet.css`
 ```bash
 gnome-extensions disable desktop-widget@local
 gnome-extensions disable quick-access@local
+gnome-extensions disable schedule@local
 # 或彻底删掉
 gnome-extensions uninstall desktop-widget@local
 gnome-extensions uninstall quick-access@local
+gnome-extensions uninstall schedule@local
 ```
 
 布局文件在 `~/.config/desktop-widget/layout.json`，可以直接删掉；
