@@ -7,25 +7,25 @@
 
 /* 面板底色 / 边框 */
 .theme-panel {
-    background-color: rgba(8, 12, 20, 0.34);
-    border-color: rgba(120, 200, 255, 0.28);
+    background-color: rgba(23, 16, 12, 0.34);
+    border-color: rgba(255, 180, 92, 0.28);
 }
 
 .theme-panel-strong {
-    background-color: rgba(10, 14, 22, 0.58);
-    border-color: rgba(120, 200, 255, 0.26);
+    background-color: rgba(26, 18, 13, 0.58);
+    border-color: rgba(255, 180, 92, 0.26);
 }
 
 /* 文字 / 强调色。用 .theme 前缀提高优先级，盖住热重载残留的旧规则 */
-.theme .theme-text { color: #e8f4ff; }
-.theme .theme-text-strong { color: #eaf6ff; }
-.theme .theme-text-muted { color: #7d94ab; }
-.theme .theme-accent { color: #7fd4ff; }
-.theme .theme-error { color: #ff8a8a; }
+.theme .theme-text { color: #fff1df; }
+.theme .theme-text-strong { color: #fff6e8; }
+.theme .theme-text-muted { color: #b08e70; }
+.theme .theme-accent { color: #ffb45c; }
+.theme .theme-error { color: #ff8a7a; }
 
 /* 快捷访问行的悬停 / 按下背景 */
-.theme .theme-row:hover { background-color: rgba(127, 212, 255, 0.16); }
-.theme .theme-row:active { background-color: rgba(127, 212, 255, 0.26); }
+.theme .theme-row:hover { background-color: rgba(255, 180, 92, 0.16); }
+.theme .theme-row:active { background-color: rgba(255, 180, 92, 0.26); }
 
 /* 分隔线 */
-.theme .theme-divider { border-color: rgba(120, 200, 255, 0.18); }
+.theme .theme-divider { border-color: rgba(255, 180, 92, 0.18); }

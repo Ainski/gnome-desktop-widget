@@ -97,33 +97,33 @@ Shell 内拖动都写它。结构：
       "x": 1491, "y": 54, "w": 336, "h": 380,
       "locked": false,
       "style": {
-        "bg": "#080c14", "bgAlpha": 0.34,
-        "border": "#78c8ff", "borderAlpha": 0.28,
+        "bg": "#17100c", "bgAlpha": 0.34,
+        "border": "#ffb45c", "borderAlpha": 0.28,
         "borderWidth": 1, "radius": 28, "opacity": 1,
-        "text": "#e8f4ff",
-        "clockFace": "#060e1a", "clockRing": "#78c8ff",
-        "clockTick": "#8fd6ff", "clockHand": "#eaf6ff",
-        "clockSecond": "#ff4d6d"
+        "text": "#fff1df",
+        "clockFace": "#120c08", "clockRing": "#ffb45c",
+        "clockTick": "#ffd08a", "clockHand": "#fff6e8",
+        "clockSecond": "#ff6b4a"
       }
     },
     "quick-access": {
       "x": 1488, "y": 435, "w": 336, "h": 380,
       "locked": false,
       "style": {
-        "bg": "#0a0e16", "bgAlpha": 0.58,
-        "border": "#78c8ff", "borderAlpha": 0.26,
+        "bg": "#1a120d", "bgAlpha": 0.58,
+        "border": "#ffb45c", "borderAlpha": 0.26,
         "borderWidth": 1, "radius": 16, "opacity": 1,
-        "text": "#e8f4ff", "accent": "#7fd4ff"
+        "text": "#fff1df", "accent": "#ffb45c"
       }
     },
     "schedule": {
       "x": 475, "y": 461, "w": 420, "h": 560,
       "locked": false,
       "style": {
-        "bg": "#0a0e16", "bgAlpha": 0.58,
-        "border": "#78c8ff", "borderAlpha": 0.26,
+        "bg": "#1a120d", "bgAlpha": 0.58,
+        "border": "#ffb45c", "borderAlpha": 0.26,
         "borderWidth": 1, "radius": 16, "opacity": 1,
-        "text": "#e8f4ff", "accent": "#7fd4ff"
+        "text": "#fff1df", "accent": "#ffb45c"
       }
     }
   }
