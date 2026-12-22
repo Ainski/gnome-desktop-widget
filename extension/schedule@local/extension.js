@@ -30,7 +30,7 @@ import {LayoutWatcher, readComponent, updateComponent, writeScreenSize} from './
 import {snapComponentDrop} from './lib/shared/snap-layout.js';
 import {COLORS} from './lib/shared/theme.js';
 import {detectSchedule} from './lib/detect.js';
-import {lunarCellLabel, lunarFullLabel} from './lib/shared/lunar.js';
+import {festivalLabel, lunarCellLabel, lunarFullLabel} from './lib/shared/lunar.js';
 
 Gio._promisify(Soup.Session.prototype, 'send_and_read_async');
 
@@ -95,6 +95,9 @@ function dateLabel(key) {
     const d = new Date(`${key}T00:00:00`);
     if (Number.isNaN(d.getTime()))
         return key;
+    const festival = festivalLabel(d);
+    if (festival)
+        return `${key} ${DAY_NAMES[d.getDay()]} · ${festival}（农历${lunarFullLabel(d)}）`;
     return `${key} ${DAY_NAMES[d.getDay()]} · 农历${lunarFullLabel(d)}`;
 }
 function dayName(key) {
@@ -661,6 +664,7 @@ export default class ScheduleExtension extends Extension {
             const selected = key === this._selectedDate;
             const today = key === todayKey;
             const count = this._itemsForDate(key).length;
+            const festival = festivalLabel(d);
             const button = new St.Button({
                 style_class: 'sc-day',
                 can_focus: true,
@@ -681,10 +685,10 @@ export default class ScheduleExtension extends Extension {
                 style: `color: ${selected || today ? accent : (d.getMonth() === m ? text : COLORS.textMuted)};`,
             }));
             content.add_child(new St.Label({
-                text: lunarCellLabel(d),
-                style_class: 'sc-day-lunar',
+                text: festival || lunarCellLabel(d),
+                style_class: festival ? 'sc-day-lunar festival' : 'sc-day-lunar',
                 x_align: Clutter.ActorAlign.CENTER,
-                style: `color: ${selected || today ? accent : COLORS.textMuted};`,
+                style: `color: ${festival || selected || today ? accent : COLORS.textMuted};`,
             }));
             button.set_child(content);
             if (selected) {

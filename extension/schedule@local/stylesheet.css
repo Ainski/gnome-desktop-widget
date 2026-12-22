@@ -34,6 +34,7 @@
 .sc-day-label { font-size: 9pt; }
 .sc-day-content { spacing: 1px; }
 .sc-day-lunar { font-size: 7.5pt; color: #7d94ab; }
+.sc-day-lunar.festival { font-weight: 600; }
 .sc-agenda { spacing: 3px; padding-top: 4px; }
 .sc-agenda-head { spacing: 6px; }
 .sc-agenda-date { font-size: 9.5pt; font-weight: 600; }

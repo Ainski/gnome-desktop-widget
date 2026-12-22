@@ -342,6 +342,7 @@
                         color: var(--accent); }
   .sched-day .dnum { display: block; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .sched-day .lunar { display: block; margin-top: 1px; font-size: 10px; line-height: 1.15; color: var(--muted); }
+  .sched-day .lunar.festival { color: var(--accent); font-weight: 600; }
   .sched-day .dot { display: inline-block; margin-top: 2px; font-size: 10px; color: var(--accent); }
   .sched-agenda { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; }
   .sched-agenda-title { display: flex; justify-content: space-between; gap: 10px; align-items: baseline;
@@ -865,6 +866,59 @@ const SCHEDULE_LUNAR_FORMAT = new Intl.DateTimeFormat("zh-CN-u-ca-chinese", {
   day: "numeric",
 });
 const SCHEDULE_LUNAR_DIGITS = ["", "一", "二", "三", "四", "五", "六", "七", "八", "九", "十"];
+const SCHEDULE_LUNAR_MONTHS = {
+  "正月": 1,
+  "二月": 2,
+  "三月": 3,
+  "四月": 4,
+  "五月": 5,
+  "六月": 6,
+  "七月": 7,
+  "八月": 8,
+  "九月": 9,
+  "十月": 10,
+  "十一月": 11,
+  "冬月": 11,
+  "十二月": 12,
+  "腊月": 12,
+};
+const SCHEDULE_SOLAR_FESTIVALS = {
+  "1-1": "元旦",
+  "3-8": "妇女节",
+  "5-1": "劳动节",
+  "5-4": "青年节",
+  "6-1": "儿童节",
+  "7-1": "建党节",
+  "8-1": "建军节",
+  "9-10": "教师节",
+  "10-1": "国庆节",
+};
+const SCHEDULE_LUNAR_FESTIVALS = {
+  "1-1": "春节",
+  "1-15": "元宵",
+  "5-5": "端午",
+  "7-7": "七夕",
+  "8-15": "中秋",
+  "9-9": "重阳",
+  "12-8": "腊八",
+  "12-23": "小年",
+};
+function schedQingmingDay(year) {
+  if (year < 1900 || year > 2099)
+    return 0;
+  const y = year % 100;
+  const c = year >= 2000 ? 4.81 : 5.59;
+  return Math.floor(y * 0.2422 + c) - Math.floor(y / 4);
+}
+function schedDongzhiDay(year) {
+  if (year < 1900 || year > 2099)
+    return 0;
+  if (year === 2021)
+    return 21;
+  const y = year % 100;
+  const c = year >= 2000 ? 21.94 : 22.60;
+  return Math.floor(y * 0.2422 + c) - Math.floor(y / 4);
+}
 function schedLunarDayName(day) {
   if (day === 10)
     return "初十";
@@ -887,9 +941,13 @@ function schedLunarParts(date) {
     else if (part.type === "day")
       day = Number(part.value);
   }
+  const leap = month.startsWith("闰");
+  const base = leap ? month.slice(1) : month;
   return {
     month,
     day,
+    leap,
+    monthNumber: SCHEDULE_LUNAR_MONTHS[base] || 0,
     dayLabel: day >= 1 && day <= 30 ? schedLunarDayName(day) : "",
   };
 }
@@ -904,6 +962,40 @@ function schedLunarFullLabel(date) {
   if (!lunar.dayLabel)
     return lunar.month;
   return lunar.month + lunar.dayLabel;
+}
+
+function schedFestivalNames(date) {
+  const names = [];
+  const solar = SCHEDULE_SOLAR_FESTIVALS[`${date.getMonth() + 1}-${date.getDate()}`];
+  if (solar)
+    names.push(solar);
+
+  const year = date.getFullYear();
+  if (date.getMonth() === 3 && date.getDate() === schedQingmingDay(year))
+    names.push("清明");
+  if (date.getMonth() === 11 && date.getDate() === schedDongzhiDay(year))
+    names.push("冬至");
+
+  const lunar = schedLunarParts(date);
+  if (!lunar.leap) {
+    const label = SCHEDULE_LUNAR_FESTIVALS[`${lunar.monthNumber}-${lunar.day}`];
+    if (label)
+      names.push(label);
+
+    const next = new Date(year, date.getMonth(), date.getDate() + 1);
+    const nextLunar = schedLunarParts(next);
+    if (lunar.monthNumber === 12 && !nextLunar.leap
+        && nextLunar.monthNumber === 1 && nextLunar.day === 1)
+      names.push("除夕");
+  }
+  return names;
+}
+function schedFestivalLabel(date) {
+  const names = schedFestivalNames(date);
+  return names.length ? names.join("·") : "";
+}
+function schedCalendarCellLabel(date) {
+  return schedFestivalLabel(date) || schedLunarCellLabel(date);
 }
 
 function schedDayItems(key) {
@@ -932,6 +1024,9 @@ function schedDateLabel(key) {
   const d = new Date(key + "T00:00:00");
   if (Number.isNaN(d.getTime()))
     return key;
+  const festival = schedFestivalLabel(d);
+  if (festival)
+    return `${key} ${SCHEDULE_DAY_NAMES[d.getDay()]} · ${festival}（农历${schedLunarFullLabel(d)}）`;
   return `${key} ${SCHEDULE_DAY_NAMES[d.getDay()]} · 农历${schedLunarFullLabel(d)}`;
 }
 function schedAgendaItem(item) {
@@ -978,13 +1073,15 @@ function schedCalendarHtml() {
     const d = new Date(y, m, 1 - startOffset + i);
     const key = schedDateKey(d);
     const count = schedDayItems(key).length;
+    const festival = schedFestivalLabel(d);
+    const lunarText = festival || schedLunarCellLabel(d);
     const cls = ["sched-day"];
     if (d.getMonth() !== m) cls.push("other");
     if (key === scheduleSelectedDate) cls.push("selected");
     if (key === todayKey) cls.push("today");
     cells += `<button class="${cls.join(" ")}" data-sched-day="${key}">` +
       `<span class="dnum">${d.getDate()}</span>` +
-      `<span class="lunar">${escHtml(schedLunarCellLabel(d))}</span>` +
+      `<span class="lunar${festival ? " festival" : ""}">${escHtml(lunarText)}</span>` +
       (count ? `<span class="dot">${count}</span>` : "") +
       `</button>`;
   }

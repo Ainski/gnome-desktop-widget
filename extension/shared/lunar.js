@@ -21,6 +21,48 @@ const MONTH_NUMBERS = {
     '腊月': 12,
 };
 
+const SOLAR_FESTIVALS = {
+    '1-1': '元旦',
+    '3-8': '妇女节',
+    '5-1': '劳动节',
+    '5-4': '青年节',
+    '6-1': '儿童节',
+    '7-1': '建党节',
+    '8-1': '建军节',
+    '9-10': '教师节',
+    '10-1': '国庆节',
+};
+
+const LUNAR_FESTIVALS = {
+    '1-1': '春节',
+    '1-15': '元宵',
+    '5-5': '端午',
+    '7-7': '七夕',
+    '8-15': '中秋',
+    '9-9': '重阳',
+    '12-8': '腊八',
+    '12-23': '小年',
+};
+
+/** 清明、冬至的常用日期公式，覆盖 1900–2099。 */
+function qingmingDay(year) {
+    if (year < 1900 || year > 2099)
+        return 0;
+    const y = year % 100;
+    const c = year >= 2000 ? 4.81 : 5.59;
+    return Math.floor(y * 0.2422 + c) - Math.floor(y / 4);
+}
+
+function dongzhiDay(year) {
+    if (year < 1900 || year > 2099)
+        return 0;
+    if (year === 2021)
+        return 21; // 21 日 23:59 交节，按 21 日标
+    const y = year % 100;
+    const c = year >= 2000 ? 21.94 : 22.60;
+    return Math.floor(y * 0.2422 + c) - Math.floor(y / 4);
+}
+
 /** 1 → 初一，14 → 十四，21 → 廿一，30 → 三十。 */
 function lunarDayName(day) {
     if (day === 10)
@@ -79,4 +121,43 @@ export function lunarFullLabel(date) {
     if (!parts.dayLabel)
         return parts.month;
     return `${parts.month}${parts.dayLabel}`;
+}
+
+function festivalNames(date) {
+    const names = [];
+    const solar = SOLAR_FESTIVALS[`${date.getMonth() + 1}-${date.getDate()}`];
+    if (solar)
+        names.push(solar);
+
+    const year = date.getFullYear();
+    if (date.getMonth() === 3 && date.getDate() === qingmingDay(year))
+        names.push('清明');
+    if (date.getMonth() === 11 && date.getDate() === dongzhiDay(year))
+        names.push('冬至');
+
+    const parts = lunarParts(date);
+    if (!parts.leap) {
+        const lunar = LUNAR_FESTIVALS[`${parts.monthNumber}-${parts.day}`];
+        if (lunar)
+            names.push(lunar);
+
+        const next = new Date(year, date.getMonth(), date.getDate() + 1);
+        const nextParts = lunarParts(next);
+        if (parts.monthNumber === 12 && !nextParts.leap
+            && nextParts.monthNumber === 1 && nextParts.day === 1)
+            names.push('除夕');
+    }
+
+    return names;
+}
+
+/** 节日标签；同一天多个节日时用“·”连接。 */
+export function festivalLabel(date) {
+    const names = festivalNames(date);
+    return names.length ? names.join('·') : '';
+}
+
+/** 日历格子的文本：有关键节日时替换农历日期，否则仍用农历。 */
+export function calendarCellLabel(date) {
+    return festivalLabel(date) || lunarCellLabel(date);
 }
