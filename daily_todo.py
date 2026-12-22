@@ -18,7 +18,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 API_URL = "http://127.0.0.1:8771/api/schedules"
-WEBHOOK_FILE = "~/.dsh/wecom-webhook"
+WEBHOOK_FILE = "~/.config/desktop-widget/daily-todo-webhook"
 TIMEZONE = ZoneInfo("Asia/Shanghai")
 MAX_CONTENT_BYTES = 1900
 NOTE_LIMIT = 120
@@ -30,16 +30,13 @@ def _opener() -> urllib.request.OpenerDirector:
 
 
 def read_webhook() -> str:
-    """按与 dsh-wecom-notify 相同的文件约定读取 webhook。
+    """读取“每日待办”专用 webhook，与聊天提醒插件的 webhook 分开。
 
-    环境变量 DSH_WECOM_WEBHOOK 优先（便于临时替换）；否则读文件。
+    只读 DAILY_TODO_WEBHOOK_FILE，默认 ~/.config/desktop-widget/daily-todo-webhook；
+    不读 DSH_WECOM_WEBHOOK，也不读 ~/.dsh/wecom-webhook。
     错误信息里不要带 URL。
     """
-    env_url = os.environ.get("DSH_WECOM_WEBHOOK", "").strip()
-    if env_url:
-        return env_url
-
-    path = Path(os.environ.get("WECOM_WEBHOOK_FILE", WEBHOOK_FILE)).expanduser()
+    path = Path(os.environ.get("DAILY_TODO_WEBHOOK_FILE", WEBHOOK_FILE)).expanduser()
     try:
         url = path.read_text(encoding="utf-8").strip()
     except OSError as e:

@@ -216,7 +216,7 @@ curl --noproxy '*' http://127.0.0.1:8771/api/health
 
 - 数据：`http://127.0.0.1:8771/api/schedules`，只读；取开始日期为今天、`status != done` 的日程，按开始时间排序，全天也列出；
 - 消息：纯文本 `今日待办（YYYY-MM-DD）`；无待办发送“今日没有待办事项。”；备注每条约 120 字；
-- 发送：直接 POST 到 `.dsh/wecom-webhook`（脚本优先读环境变量 `DSH_WECOM_WEBHOOK`，其次读 `WECOM_WEBHOOK_FILE`，默认 `~/.dsh/wecom-webhook`，不读取插件配置 `webhookUrl`）；
+- 发送：直接 POST 到 `.config/desktop-widget/daily-todo-webhook`（脚本只读 `DAILY_TODO_WEBHOOK_FILE`，默认 `~/.config/desktop-widget/daily-todo-webhook`；**不读** `DSH_WECOM_WEBHOOK`，也不读聊天提醒插件使用的 `~/.dsh/wecom-webhook`）；
 - 时区：`Asia/Shanghai`，每天 08:00；`Persistent=true`，8 点关机/休眠时会在下次启动补发当天；
 - 首次安装：
 
@@ -235,7 +235,8 @@ systemctl --user start desktop-daily-todo.service
 journalctl --user -u desktop-daily-todo.service -f
 ```
 
-- 前提：`desktop-schedule.service`（8771）、`~/.dsh/wecom-webhook`、用户 systemd 会话可用；早先的 DSH 每日 agent 任务已删除。
+- 前提：`desktop-schedule.service`（8771）、`~/.config/desktop-widget/daily-todo-webhook`、用户 systemd 会话可用；早先的 DSH 每日 agent 任务已删除。
+- 两条链路严格分开：每日待办读 `~/.config/desktop-widget/daily-todo-webhook`；聊天回复的自动提醒仍由 `dsh-wecom-notify` 读 `~/.dsh/wecom-webhook`，互不影响。
 
 ### 5. 添加 / 移除组件
 
