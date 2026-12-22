@@ -18,6 +18,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {DragHelper} from './drag.js';
 import {clampToBounds} from './geometry.js';
 import {readComponent, updateComponent} from './layout.js';
+import {snapComponentDrop} from './snap-layout.js';
 
 export class DesktopWindow {
     /**
@@ -66,21 +67,24 @@ export class DesktopWindow {
             {x: mon.x, y: mon.y, w: mon.width, h: mon.height});
     }
 
-    /** 松手：夹边界、摆好，并把相对主屏的 x/y 写回 layout.json。 */
+    /** 松手：先做一次吸附/夹取，再把相对主屏的 x/y 写回 layout.json。 */
     _onDrop(x, y) {
         if (this._locked)
             return;
-        const pos = this.clamp(x, y);
-        this._actor.set_position(pos.x, pos.y);
 
         const mon = Main.layoutManager.primaryMonitor;
-        if (mon) {
-            updateComponent(this._componentId, {
-                x: pos.x - mon.x,
-                y: pos.y - mon.y,
-                w: this._actor.get_width(),
-                h: this._actor.get_height(),
-            });
-        }
+        const snapped = snapComponentDrop(
+            this._componentId, x, y,
+            this._actor.get_width(), this._actor.get_height());
+        if (!mon || !snapped)
+            return;
+
+        this._actor.set_position(snapped.x, snapped.y);
+        updateComponent(this._componentId, {
+            x: snapped.rect.x,
+            y: snapped.rect.y,
+            w: this._actor.get_width(),
+            h: this._actor.get_height(),
+        });
     }
 }

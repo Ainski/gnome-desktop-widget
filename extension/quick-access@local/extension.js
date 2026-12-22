@@ -26,6 +26,7 @@ import {createDebug} from './lib/shared/debug.js';
 import {DragHelper} from './lib/shared/drag.js';
 import {clampToBounds} from './lib/shared/geometry.js';
 import {LayoutWatcher, readComponent, updateComponent} from './lib/shared/layout.js';
+import {snapComponentDrop} from './lib/shared/snap-layout.js';
 import {projectPath} from './lib/shared/paths.js';
 import {readJsonFile} from './lib/shared/storage.js';
 import {COLORS} from './lib/shared/theme.js';
@@ -309,13 +310,15 @@ export default class QuickAccessExtension extends Extension {
             dragActor: box,
             onDrop: (x, y) => {
                 const mon = Main.layoutManager.primaryMonitor;
-                const pos = clampToBounds(x, y,
-                    this._box.get_width(), this._box.get_height(),
-                    {x: mon.x, y: mon.y, w: mon.width, h: mon.height}, 4);
-                this._box.set_position(pos.x, pos.y);
+                const snapped = snapComponentDrop(
+                    COMPONENT_ID, x, y,
+                    this._box.get_width(), this._box.get_height(), 4);
+                if (!mon || !snapped)
+                    return;
+                this._box.set_position(snapped.x, snapped.y);
                 updateComponent(COMPONENT_ID, {
-                    x: pos.x - mon.x,
-                    y: pos.y - mon.y,
+                    x: snapped.rect.x,
+                    y: snapped.rect.y,
                     w: this._box.get_width(),
                     h: this._box.get_height(),
                 });

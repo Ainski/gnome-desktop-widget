@@ -27,8 +27,10 @@ import {createDebug} from './lib/shared/debug.js';
 import {DragHelper} from './lib/shared/drag.js';
 import {clampToBounds} from './lib/shared/geometry.js';
 import {LayoutWatcher, readComponent, updateComponent, writeScreenSize} from './lib/shared/layout.js';
+import {snapComponentDrop} from './lib/shared/snap-layout.js';
 import {COLORS} from './lib/shared/theme.js';
 import {detectSchedule} from './lib/detect.js';
+import {lunarCellLabel, lunarFullLabel} from './lib/shared/lunar.js';
 
 Gio._promisify(Soup.Session.prototype, 'send_and_read_async');
 
@@ -93,7 +95,7 @@ function dateLabel(key) {
     const d = new Date(`${key}T00:00:00`);
     if (Number.isNaN(d.getTime()))
         return key;
-    return `${key} ${DAY_NAMES[d.getDay()]}`;
+    return `${key} ${DAY_NAMES[d.getDay()]} · 农历${lunarFullLabel(d)}`;
 }
 function dayName(key) {
     const d = new Date(`${key}T00:00:00`);
@@ -347,12 +349,15 @@ export default class ScheduleExtension extends Extension {
 
     _onDrop(x, y) {
         const mon = Main.layoutManager.primaryMonitor;
-        const pos = clampToBounds(x, y, this._box.get_width(), this._box.get_height(),
-            {x: mon.x, y: mon.y, w: mon.width, h: mon.height});
-        this._box.set_position(pos.x, pos.y);
+        const snapped = snapComponentDrop(
+            COMPONENT_ID, x, y,
+            this._box.get_width(), this._box.get_height());
+        if (!mon || !snapped)
+            return;
+        this._box.set_position(snapped.x, snapped.y);
         updateComponent(COMPONENT_ID, {
-            x: pos.x - mon.x,
-            y: pos.y - mon.y,
+            x: snapped.rect.x,
+            y: snapped.rect.y,
             w: this._box.get_width(),
             h: this._box.get_height(),
         });
@@ -662,13 +667,26 @@ export default class ScheduleExtension extends Extension {
                 x_expand: true,
                 x_align: Clutter.ActorAlign.FILL,
             });
-            const label = new St.Label({
+            const content = new St.BoxLayout({
+                vertical: true,
+                x_expand: true,
+                x_align: Clutter.ActorAlign.CENTER,
+                y_align: Clutter.ActorAlign.CENTER,
+                style_class: 'sc-day-content',
+            });
+            content.add_child(new St.Label({
                 text: String(d.getDate()) + (count ? '·' : ''),
                 style_class: 'sc-day-label',
                 x_align: Clutter.ActorAlign.CENTER,
                 style: `color: ${selected || today ? accent : (d.getMonth() === m ? text : COLORS.textMuted)};`,
-            });
-            button.set_child(label);
+            }));
+            content.add_child(new St.Label({
+                text: lunarCellLabel(d),
+                style_class: 'sc-day-lunar',
+                x_align: Clutter.ActorAlign.CENTER,
+                style: `color: ${selected || today ? accent : COLORS.textMuted};`,
+            }));
+            button.set_child(content);
             if (selected) {
                 button.set_style(`background-color: ${cssRgba(accent, 0.18)}; ` +
                     `border-color: ${cssRgba(accent, 0.55)};`);
