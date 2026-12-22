@@ -83,12 +83,12 @@ if [ "${1:-}" = "--json" ]; then
 fi
 
 if [ -z "$temp" ] && [ -z "$weather" ]; then
-    printf '<span foreground="#ff8a8a">%s · 天气获取失败</span>\n' "$(esc "$NAME")"
+    printf '<span foreground="#ff8a7a">%s · 天气获取失败</span>\n' "$(esc "$NAME")"
     exit 0
 fi
 
-line1="<span foreground=\"#7fd4ff\" weight=\"bold\">$(esc "$NAME")</span>"
-[ -n "$weather" ] && line1="$line1 <span foreground=\"#cfe8ff\">· $(esc "$weather")</span>"
+line1="<span foreground=\"#ffb45c\" weight=\"bold\">$(esc "$NAME")</span>"
+[ -n "$weather" ] && line1="$line1 <span foreground=\"#ffe9cf\">· $(esc "$weather")</span>"
 [ -n "$temp" ] && line1="$line1  <span size=\"xx-large\" weight=\"bold\" foreground=\"#ffffff\">$(esc "$temp")°</span>"
 
 parts=()
@@ -109,6 +109,6 @@ if [ -n "$high" ] && [ -n "$low" ]; then
 fi
 
 printf '%s\n' "$line1"
-[ -n "$line2" ] && printf '<span foreground="#b9d6f0">%s</span>\n' "$line2"
-[ -n "$line3" ] && printf '<span foreground="#9fb8d0">%s</span>\n' "$line3"
+[ -n "$line2" ] && printf '<span foreground="#e6c8a8">%s</span>\n' "$line2"
+[ -n "$line3" ] && printf '<span foreground="#c9a98c">%s</span>\n' "$line3"
 exit 0
