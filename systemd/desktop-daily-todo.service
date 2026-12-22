@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily 08:00 WeCom todo digest
+After=network.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/data/Projects/desktop-widget
+ExecStart=%h/applications/miniconda3/envs/dsh/bin/python %h/data/Projects/desktop-widget/daily_todo.py
+Environment=PYTHONUNBUFFERED=1
+Environment=WECOM_WEBHOOK_FILE=%h/.dsh/wecom-webhook

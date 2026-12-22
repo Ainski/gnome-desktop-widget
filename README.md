@@ -17,6 +17,7 @@
 - **日程 `schedule@local`**：月历 + 选中日期日程列表，以及「待办 / 进行中 / 已完成」看板；右上角 ＋ 打开桌面弹窗添加日程；
 - **日程后端**：Python 本地服务监听 `127.0.0.1:8771`，数据存本机 MySQL；允许时间重叠，不做互斥锁；
 - **日程网页**：配置网页新增「日程」标签，可添加、勾选、改状态、删除，也是日历 / 看板两种视图；支持「全天」；这个页面只在配置服务手动启动后可访问；
+- **每天 8 点今日待办**：`desktop-daily-todo.timer` 直接读取日程 API 并用企业微信 webhook 推送今天的未完成项，不经过 DSH 会话或模型；
 - **剪贴板监视（桌面）**：复制内容里出现日期（至少到日）时，自动弹出已预填的添加日程对话框；时 / 分可以空，只有日期时会保存为全天；
 - **小标签页**：桌面布局、天气、快捷访问、日程四个功能分成顶部标签，快捷访问内部再分网址 / 文件 / 应用；
 - **桌面布局**：蒙版按主显示器像素缩放，拖动改位置，拖右下角改大小；松手自动保存；
@@ -209,6 +210,33 @@ curl --noproxy '*' http://127.0.0.1:8771/api/health
 
 ![网页日程管理](docs/screenshot-schedule.png)
 
+### 每天 08:00 今日待办推送
+
+这不是 DSH 定时任务，也不经过 agent；由 systemd 用户 timer 直接执行 `daily_todo.py`。
+
+- 数据：`http://127.0.0.1:8771/api/schedules`，只读；取开始日期为今天、`status != done` 的日程，按开始时间排序，全天也列出；
+- 消息：纯文本 `今日待办（YYYY-MM-DD）`；无待办发送“今日没有待办事项。”；备注每条约 120 字；
+- 发送：直接 POST 到 `.dsh/wecom-webhook`（脚本优先读环境变量 `DSH_WECOM_WEBHOOK`，其次读 `WECOM_WEBHOOK_FILE`，默认 `~/.dsh/wecom-webhook`，不读取插件配置 `webhookUrl`）；
+- 时区：`Asia/Shanghai`，每天 08:00；`Persistent=true`，8 点关机/休眠时会在下次启动补发当天；
+- 首次安装：
+
+```bash
+cp systemd/desktop-daily-todo.service systemd/desktop-daily-todo.timer ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now desktop-daily-todo.timer
+systemctl --user list-timers desktop-daily-todo.timer
+```
+
+- 立即试跑/看日志：
+
+```bash
+/home/chr666/applications/miniconda3/envs/dsh/bin/python daily_todo.py --dry-run
+systemctl --user start desktop-daily-todo.service
+journalctl --user -u desktop-daily-todo.service -f
+```
+
+- 前提：`desktop-schedule.service`（8771）、`~/.dsh/wecom-webhook`、用户 systemd 会话可用；早先的 DSH 每日 agent 任务已删除。
+
 ### 5. 添加 / 移除组件
 
 网页上的按钮会调用 `gnome-extensions enable/disable`，然后刷新布局。
@@ -230,7 +258,10 @@ curl --noproxy '*' http://127.0.0.1:8771/api/health
 desktop-widget/
 ├── app.py                  # 手动启动的配置网页 / 本地 HTTP 服务（8770）
 ├── schedule_server.py      # 自启动的日程后端 / MySQL API（8771）
+├── daily_todo.py           # 每天 08:00 今日待办推送脚本（不经过 agent）
 ├── systemd/desktop-schedule.service  # 用户 systemd 单元模板
+├── systemd/desktop-daily-todo.service # 今日待办推送 service
+├── systemd/desktop-daily-todo.timer   # 今日待办推送 timer
 ├── static/index.html       # 单页前端（布局 / 天气 / 快捷访问 / 日程，无框架）
 ├── weather.sh              # 天气抓取；默认 Pango markup，--json 给扩展
 ├── start.sh                # 手动启动配置服务

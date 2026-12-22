@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily 08:00 WeCom todo digest
+
+[Timer]
+OnCalendar=*-*-* 08:00:00 Asia/Shanghai
+Persistent=true
+AccuracySec=1m
+Unit=desktop-daily-todo.service
+
+[Install]
+WantedBy=timers.target
