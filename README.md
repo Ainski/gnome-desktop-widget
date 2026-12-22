@@ -3,7 +3,7 @@
 一套自写的 GNOME Shell 桌面挂件：**时钟 + 天气**、**快捷访问**、**日程**，以及本地网页布局编辑器。
 网页里有「桌面布局 / 天气 / 快捷访问 / 日程」四个标签页：布局页可以选中组件调整位置、尺寸、
 锁定状态和颜色等窗口属性，也可以添加或移除组件。日程使用独立的 MySQL 后端，桌面日程挂件和
-网页日程页共用同一份数据；日程后端由 systemd 用户服务自启动，配置网页仍然只由 `start.sh` 手动启动。
+网页日程页共用同一份数据；日程后端和配置网页都由 systemd 用户服务自启动。
 
 > A self-written GNOME Shell desktop widget suite with a local web layout editor.
 > Tested on GNOME Shell 50 / Ubuntu 26.04 / Wayland.
@@ -16,7 +16,7 @@
 - **快捷访问 `quick-access@local`**：常用网址 / 文件 / 应用的一键入口，列表可滚动；
 - **日程 `schedule@local`**：月历 + 选中日期日程列表，以及「待办 / 进行中 / 已完成」看板；右上角 ＋ 打开桌面弹窗添加日程；
 - **日程后端**：Python 本地服务监听 `127.0.0.1:8771`，数据存本机 MySQL；允许时间重叠，不做互斥锁；
-- **日程网页**：配置网页新增「日程」标签，可添加、勾选、改状态、删除，也是日历 / 看板两种视图；支持「全天」；这个页面只在配置服务手动启动后可访问；
+- **日程网页**：配置网页新增「日程」标签，可添加、勾选、改状态、删除，也是日历 / 看板两种视图；支持「全天」；配置网页由 systemd 用户服务自启动后可随时访问；
 - **每天 8 点今日待办**：`desktop-daily-todo.timer` 直接读取日程 API 并用企业微信 webhook 推送今天的未完成项，不经过 DSH 会话或模型；
 - **剪贴板监视（桌面）**：复制内容里出现日期（至少到日）时，自动弹出已预填的添加日程对话框；时 / 分可以空，只有日期时会保存为全天；
 - **小标签页**：桌面布局、天气、快捷访问、日程四个功能分成顶部标签，快捷访问内部再分网址 / 文件 / 应用；
@@ -28,7 +28,7 @@
 - **自动同步**：布局标签页每 4 秒读取一次布局，Shell 里拖动组件后网页也会跟着更新；
 - **共享公共库**：拖动、布局、存储、主题色都在 `extension/shared/`，三个扩展不复制代码；
 - **本地运行**：配置服务只监听 `127.0.0.1:8770`，只用标准库；日程后端只监听 `127.0.0.1:8771`，用 PyMySQL 连本机 MySQL；
-- **自启动**：日程后端是 `systemd --user` 单元，开机后随用户会话启动；配置服务 `app.py` 没有自启动单元，必须通过 `start.sh` 启动。
+- **自启动**：日程后端 `desktop-schedule.service` 和配置网页 `desktop-web.service` 都是 `systemd --user` 单元，开机后随用户会话启动；本机已开启 linger，未登录也会启动。
 
 ## 环境要求
 
@@ -65,15 +65,20 @@ gnome-extensions info schedule@local
 
 # 4. 配置日程后端（只做一次，见下一节）
 
-# 5. 启动配置网页（会自动打开 http://127.0.0.1:8770）
-./start.sh
+# 5. 安装配置网页服务（systemd 自启动）
+cp systemd/desktop-web.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now desktop-web.service
+systemctl --user status desktop-web.service --no-pager
+# 然后访问 http://127.0.0.1:8770
 ```
 
+- `start.sh` 仍可作为手动打开/备用启动方式：服务已在运行时它只负责打开网页，不会另起一个进程；
 - `start.sh` 自动寻找 `python3`；也可以用 `WW_PY=/path/to/python ./start.sh` 指定解释器；
-- 换端口：`WW_PORT=8888 ./start.sh`（不要再占用日程后端的 8771）；
+- 换端口：`WW_PORT=8888 ./start.sh` 只影响手动启动；systemd 服务默认固定 `8770`，要改端口请改 `desktop-web.service` 的 `WW_PORT`；
 - 改完源码后重新跑 `./extension/install.sh`；装了热重载扩展时无需注销，否则仍需注销重登；
 - 安装脚本会把 `extension/shared/theme.css` 内联进安装后的 `stylesheet.css`（St 的 `@import` 在本机不生效）；
-- 项目改名 / 移动目录后，重新跑一次 `./extension/install.sh` 更新 `paths.json`；日程服务的 systemd 单元里也写死了当前路径，需要同步改。
+- 项目改名 / 移动目录后，重新跑一次 `./extension/install.sh` 更新 `paths.json`；`desktop-web.service` 和 `desktop-schedule.service` 的 systemd 单元里也写死了当前路径，需要同步改。
 
 首次运行如果缺少 `config.json`，服务会自动生成一份默认城市配置；`shortcuts.json` 为空也可以从页面添加。
 仓库里提供了三个可选示例：
@@ -128,9 +133,8 @@ curl --noproxy '*' http://127.0.0.1:8771/api/health
 - 这个单元是 `systemd --user`，开机后随用户会话启动；如果希望**未登录也启动**，需要
   `sudo loginctl enable-linger "$USER"`（本机已经开启）；
 - 当前使用的 dsh 环境如果没有 `PyMySQL`：`$HOME/applications/miniconda3/envs/dsh/bin/python -m pip install pymysql`；
-- 原有的配置服务 `app.py` **没有** systemd 单元，不会自启动；只通过 `./start.sh` 启动；
-- 日程服务自启动后，即使配置网页没开，桌面挂件也会持续读取数据；网页日程标签仍然只在
-  `./start.sh` 启动配置服务后才可用；
+- 配置网页也有 `desktop-web.service`，默认监听 `127.0.0.1:8770`；同样建议设置 linger（本机已开启）；
+- 两个服务都自启动后，无需手动跑 `start.sh`；桌面挂件和网页日程页都可以直接使用；
 - 重新加载：`systemctl --user restart desktop-schedule.service`；看日志：`journalctl --user -u desktop-schedule.service -f`。
 
 ## 使用
@@ -205,8 +209,8 @@ curl --noproxy '*' http://127.0.0.1:8771/api/health
 - 桌面和网页的数据完全同步：都走 `127.0.0.1:8771/api/schedules`；
 - 任意两条日程的时间可以重叠，**没有互斥锁**；只校验标题非空、结束不早于开始；
 - 状态只有 `todo` / `doing` / `done`；勾选会把状态改为 `done`，取消勾选改回 `todo`；
-- 日程后端是用户的 systemd 服务（`desktop-schedule.service`），开机自启；配置网页本身不随系统启动，
-  日程网页也就只在运行 `./start.sh` 后可见。
+- 日程后端和配置网页分别是用户的 systemd 服务（`desktop-schedule.service`、`desktop-web.service`），开机自启；
+  登录后直接打开 `http://127.0.0.1:8770` 即可；
 
 ![网页日程管理](docs/screenshot-schedule.png)
 
@@ -257,15 +261,16 @@ journalctl --user -u desktop-daily-todo.service -f
 
 ```
 desktop-widget/
-├── app.py                  # 手动启动的配置网页 / 本地 HTTP 服务（8770）
+├── app.py                  # 配置网页 / 本地 HTTP 服务（8770，systemd 自启动）
 ├── schedule_server.py      # 自启动的日程后端 / MySQL API（8771）
 ├── daily_todo.py           # 每天 08:00 今日待办推送脚本（不经过 agent）
-├── systemd/desktop-schedule.service  # 用户 systemd 单元模板
+├── systemd/desktop-schedule.service  # 日程后端用户 systemd 单元模板
+├── systemd/desktop-web.service       # 配置网页用户 systemd 单元模板
 ├── systemd/desktop-daily-todo.service # 今日待办推送 service
 ├── systemd/desktop-daily-todo.timer   # 今日待办推送 timer
 ├── static/index.html       # 单页前端（布局 / 天气 / 快捷访问 / 日程，无框架）
 ├── weather.sh              # 天气抓取；默认 Pango markup，--json 给扩展
-├── start.sh                # 手动启动配置服务
+├── start.sh                # 手动打开网页 / 备用启动配置服务
 ├── city.js                 # 中国天气网城市表
 ├── config.example.json     # 天气城市示例
 ├── shortcuts.example.json  # 快捷访问示例

@@ -1,6 +1,7 @@
 #!/bin/bash
-# 启动本地桌面挂件管理前端
-#   用法：./start.sh        （Ctrl-C 停止）
+# 手动打开/备用启动本地桌面挂件管理前端
+#   服务已由 desktop-web.service 自启动时只打开网页
+#   用法：./start.sh        （前台手动运行时 Ctrl-C 停止）
 #   可选：WW_PORT=8888 ./start.sh
 set -e
 

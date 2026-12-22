@@ -1,0 +1,17 @@
+[Unit]
+Description=Desktop widget configuration web page (local HTTP)
+After=network.target desktop-schedule.service
+Wants=desktop-schedule.service
+
+[Service]
+Type=simple
+WorkingDirectory=%h/data/Projects/desktop-widget
+ExecStart=%h/applications/miniconda3/envs/dsh/bin/python %h/data/Projects/desktop-widget/app.py
+Environment=PYTHONUNBUFFERED=1
+Environment=WW_PORT=8770
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=5
+
+[Install]
+WantedBy=default.target
