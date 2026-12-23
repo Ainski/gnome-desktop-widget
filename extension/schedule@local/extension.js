@@ -134,6 +134,7 @@ export default class ScheduleExtension extends Extension {
         this._session = null;
         this._cancellable = null;
         this._dialog = null;
+        this._deleteDialog = null;
         this._dialogBusy = false;
         this._dialogEntries = null;
         this._dialogError = null;
@@ -254,6 +255,11 @@ export default class ScheduleExtension extends Extension {
             this._dialogEntries = null;
             this._dialogError = null;
             this._dialogAddButton = null;
+            dialog.close();
+        }
+        if (this._deleteDialog) {
+            const dialog = this._deleteDialog;
+            this._deleteDialog = null;
             dialog.close();
         }
         if (this._startupId) {
@@ -782,6 +788,17 @@ export default class ScheduleExtension extends Extension {
         edit.set_child(editBox);
         edit.connect('clicked', () => this._openEditDialog(item));
         row.add_child(edit);
+
+        const remove = new St.Button({
+            style_class: 'sc-del',
+            can_focus: true,
+        });
+        remove.set_child(new St.Label({
+            text: '×',
+            style_class: 'sc-del-label',
+        }));
+        remove.connect('clicked', () => this._confirmDelete(item));
+        row.add_child(remove);
         return row;
     }
 
@@ -863,6 +880,17 @@ export default class ScheduleExtension extends Extension {
         titleButton.set_child(titleBox);
         titleButton.connect('clicked', () => this._openEditDialog(item));
         top.add_child(titleButton);
+
+        const remove = new St.Button({
+            style_class: 'sc-del',
+            can_focus: true,
+        });
+        remove.set_child(new St.Label({
+            text: '×',
+            style_class: 'sc-del-label',
+        }));
+        remove.connect('clicked', () => this._confirmDelete(item));
+        top.add_child(remove);
         card.add_child(top);
 
         card.add_child(new St.Label({
@@ -920,6 +948,68 @@ export default class ScheduleExtension extends Extension {
         } catch (e) {
             debug('set status failed', {id, status, error: String(e.message ?? e)});
             Main.notify('日程', `更新失败：${e.message ?? e}`);
+        }
+    }
+
+    _confirmDelete(item) {
+        if (this._dialog || this._deleteDialog)
+            return;
+
+        const dialog = new ModalDialog({
+            styleClass: 'sc-dialog',
+            destroyOnClose: true,
+        });
+        this._deleteDialog = dialog;
+
+        const content = new St.BoxLayout({
+            vertical: true,
+            style_class: 'sc-dialog-content',
+            width: 320,
+        });
+        const title = new St.Label({
+            text: `删除「${item.title}」？`,
+            style_class: 'sc-dialog-title',
+        });
+        title.get_clutter_text().set_line_wrap(true);
+        content.add_child(title);
+        content.add_child(new St.Label({
+            text: '删除后无法恢复。',
+            style_class: 'sc-dialog-hint',
+        }));
+        dialog.contentLayout.add_child(content);
+
+        dialog.addButton({
+            label: '取消',
+            action: () => dialog.close(),
+            key: Clutter.KEY_Escape,
+        });
+        dialog.addButton({
+            label: '删除',
+            action: () => {
+                dialog.close();
+                this._deleteSchedule(item.id);
+            },
+        });
+        dialog.connect('closed', () => {
+            if (this._deleteDialog === dialog)
+                this._deleteDialog = null;
+        });
+        if (!dialog.open()) {
+            this._deleteDialog = null;
+            dialog.destroy();
+        }
+    }
+
+    async _deleteSchedule(id) {
+        try {
+            await this._api('DELETE', `/api/schedules/${id}`);
+            this._items = this._items.filter((it) => it.id !== id);
+            this._sortItems();
+            this._render();
+            debug('deleted', {id});
+        } catch (e) {
+            debug('delete failed', {id, error: String(e.message ?? e)});
+            Main.notify('日程', `删除失败：${e.message ?? e}`);
         }
     }
 

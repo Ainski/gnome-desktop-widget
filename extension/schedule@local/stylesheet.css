@@ -63,6 +63,10 @@
 .sc-card-title-button:hover { background-color: rgba(255, 180, 92, 0.08); }
 .sc-card-title-box { spacing: 4px; }
 .sc-edit-pencil { font-size: 12px; color: rgba(230, 200, 170, 0.55); }
+.sc-del { padding: 1px 4px; border-radius: 6px; border: 0; background-color: transparent; }
+.sc-del:hover { background-color: rgba(255, 180, 92, 0.10); }
+.sc-del-label { font-size: 13pt; color: #b08e70; }
+.sc-del:hover .sc-del-label { color: #ff6b4a; }
 .sc-card-title { font-size: 9.5pt; }
 .sc-card-meta { font-size: 8pt; color: #b08e70; }
 .sc-card-notes { font-size: 8.5pt; color: #b08e70; }

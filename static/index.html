@@ -1036,6 +1036,7 @@ function schedAgendaItem(item) {
     `<span class="t">${escHtml(schedTimeText(item))}</span>` +
     `<span class="tt" title="${escHtml(item.title)}">${escHtml(item.title)}</span>` +
     `<button class="sched-mini" data-sched-edit="${item.id}">编辑</button>` +
+    `<button class="sched-del" data-sched-delete="${item.id}" title="删除">×</button>` +
     `</div>`;
 }
 function schedCardHtml(item) {

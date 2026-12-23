@@ -219,6 +219,7 @@ gnome-extensions disable quick-access@local
   默认按钮是「添加」，Esc 取消；
 - **编辑**：点击日程行里的时间 / 标题，或看板卡片的标题，打开「编辑日程」弹窗；标题、开始、结束、备注预填，
   保存走 `PATCH /api/schedules/<id>`，只改这些字段，状态保持不变；`_openAddDialog(..., editing)` 复用同一个弹窗；
+- **删除**：日程行和看板卡片右侧都有 `×` 按钮，点击后打开确认弹窗，确认走 `DELETE /api/schedules/<id>`，成功后从本地列表移除并刷新；
 - 所有请求走 `Soup.Session`；扩展每 30 秒刷新一次，添加 / 编辑 / 勾选后立即更新本地列表；
 - **剪贴板监视**：`enable()` 后每秒用 `St.Clipboard.get_text(St.ClipboardType.CLIPBOARD, ...)` 读文本；
   第一次只记录当前内容，之后文本变化才用 `lib/detect.js` 的 `detectSchedule()` 识别。发现日期就打开
