@@ -355,6 +355,8 @@
   .sched-agenda-item .tt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sched-agenda-item.done .tt { color: var(--muted); text-decoration: line-through; }
   .sched-agenda-item input[type="checkbox"] { accent-color: var(--accent); }
+  .sched-board-wrap { margin-top: 4px; }
+  .sched-board-note { color: var(--muted); font-size: 12px; margin: 0 2px 8px; }
   .sched-board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
   .sched-col { min-width: 0; border: 1px solid var(--line); border-radius: 12px;
                background: rgba(20, 13, 9, 0.35); padding: 8px; }
@@ -1104,10 +1106,27 @@ function schedCalendarHtml() {
       agenda +
     `</div>`;
 }
+const SCHEDULE_BOARD_DAYS = 3;
+function schedBoardRange() {
+  const now = new Date();
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - SCHEDULE_BOARD_DAYS);
+  const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + SCHEDULE_BOARD_DAYS);
+  return { start: schedDateKey(start), end: schedDateKey(end) };
+}
+function schedBoardItems() {
+  const range = schedBoardRange();
+  return (scheduleItems || []).filter((it) => {
+    const start = String(it.start_at || "").slice(0, 10);
+    const end = String(it.end_at || it.start_at || "").slice(0, 10);
+    return start && end && start <= range.end && end >= range.start;
+  });
+}
 function schedBoardHtml() {
   const defs = [["todo", "待办"], ["doing", "进行中"], ["done", "已完成"]];
+  const range = schedBoardRange();
+  const boardItems = schedBoardItems();
   const cols = defs.map(([status, label]) => {
-    const items = (scheduleItems || [])
+    const items = boardItems
       .filter((it) => it.status === status)
       .sort((a, b) => String(a.start_at).localeCompare(String(b.start_at)));
     const body = items.length
@@ -1117,7 +1136,10 @@ function schedBoardHtml() {
       `<div class="sched-col-head"><span>${label}</span><span>${items.length}</span></div>` +
       `${body}</div>`;
   }).join("");
-  return `<div class="sched-board">${cols}</div>`;
+  const rangeText = `${range.start.slice(5).replace("-", "/")}–${range.end.slice(5).replace("-", "/")}`;
+  return `<div class="sched-board-wrap">` +
+    `<div class="sched-board-note">前后3天 · ${rangeText}</div>` +
+    `<div class="sched-board">${cols}</div></div>`;
 }
 function renderSchedule() {
   const box = $("schedContent");

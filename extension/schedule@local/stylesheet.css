@@ -50,6 +50,8 @@
 .sc-agenda-check:hover { background-color: rgba(255, 180, 92, 0.10); }
 .sc-agenda-check-label { font-size: 11pt; }
 .sc-empty { color: #b08e70; font-size: 9.5pt; padding: 6px; }
+.sc-board-wrap { spacing: 4px; }
+.sc-board-note { font-size: 8pt; color: #b08e70; }
 .sc-board { spacing: 6px; }
 .sc-column { spacing: 4px; padding: 4px; border-radius: 10px;
              border: 1px solid rgba(255, 180, 92, 0.14); background-color: rgba(20, 13, 9, 0.28); }

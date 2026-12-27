@@ -52,6 +52,13 @@ function pad2(n) {
 function dateKey(d) {
     return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 }
+const BOARD_DAYS = 3;
+function boardRange() {
+    const now = new Date();
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - BOARD_DAYS);
+    const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + BOARD_DAYS);
+    return {start: dateKey(start), end: dateKey(end)};
+}
 function monthOf(d) {
     return new Date(d.getFullYear(), d.getMonth(), 1);
 }
@@ -803,6 +810,12 @@ export default class ScheduleExtension extends Extension {
     }
 
     _buildBoard() {
+        const range = boardRange();
+        const boardItems = this._items.filter((it) => {
+            const start = String(it.start_at ?? '').slice(0, 10);
+            const end = String(it.end_at ?? it.start_at ?? '').slice(0, 10);
+            return start && end && start <= range.end && end >= range.start;
+        });
         const board = new St.BoxLayout({
             x_expand: true,
             style_class: 'sc-board',
@@ -813,7 +826,7 @@ export default class ScheduleExtension extends Extension {
                 x_expand: true,
                 style_class: 'sc-column',
             });
-            const items = this._items
+            const items = boardItems
                 .filter((it) => it.status === status)
                 .sort((a, b) => String(a.start_at).localeCompare(String(b.start_at)));
             const head = new St.BoxLayout({x_expand: true, style_class: 'sc-column-head'});
@@ -836,7 +849,19 @@ export default class ScheduleExtension extends Extension {
                 column.add_child(this._buildCard(item));
             board.add_child(column);
         }
-        return board;
+
+        const root = new St.BoxLayout({
+            vertical: true,
+            x_expand: true,
+            style_class: 'sc-board-wrap',
+        });
+        root.add_child(new St.Label({
+            text: `前后3天 · ${range.start.slice(5)}–${range.end.slice(5)}`,
+            style_class: 'sc-board-note',
+            style: `color: ${COLORS.textMuted};`,
+        }));
+        root.add_child(board);
+        return root;
     }
 
     _buildCard(item) {
