@@ -137,3 +137,12 @@
 .sc-repeat-option-label { font-size: 9.5pt; }
 
 .sc-topbar-calendar { width: 360px; }
+
+.sc-topbar-weather { spacing: 2px; padding: 6px 8px 8px 8px;
+                     border-bottom: 1px solid rgba(255, 180, 92, 0.18); }
+.sc-topbar-weather-title { font-size: 9.5pt; font-weight: 700; color: #ffb45c; }
+.sc-topbar-weather-row { spacing: 8px; }
+.sc-topbar-weather-date { font-size: 8.5pt; color: #fff1df; }
+.sc-topbar-weather-type { font-size: 8.5pt; color: #e6c8a8; }
+.sc-topbar-weather-temp { font-size: 8.5pt; color: #ffb45c; }
+.sc-topbar-weather-error { font-size: 8.5pt; color: #ff8a7a; }

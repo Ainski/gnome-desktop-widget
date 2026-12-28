@@ -28,15 +28,19 @@ import {DragHelper} from './lib/shared/drag.js';
 import {clampToBounds} from './lib/shared/geometry.js';
 import {LayoutWatcher, readComponent, updateComponent, writeScreenSize} from './lib/shared/layout.js';
 import {snapComponentDrop} from './lib/shared/snap-layout.js';
+import {projectPath} from './lib/shared/paths.js';
 import {COLORS} from './lib/shared/theme.js';
 import {detectSchedule} from './lib/detect.js';
 import {festivalLabel, lunarCellLabel, lunarFullLabel} from './lib/shared/lunar.js';
 
 Gio._promisify(Soup.Session.prototype, 'send_and_read_async');
+Gio._promisify(Gio.Subprocess.prototype, 'communicate_utf8_async');
 
 const debug = createDebug('[schedule]');
 
 const API_BASE = 'http://127.0.0.1:8771';
+const WEATHER_SCRIPT = projectPath('weather.sh');
+const WEATHER_REFRESH_SECONDS = 600;
 const COMPONENT_ID = 'schedule';
 const DEFAULT_W = 420;
 const DEFAULT_H = 560;
@@ -207,6 +211,12 @@ export default class ScheduleExtension extends Extension {
         this._clipboardTimerId = 0;
         this._lastClipboardText = '';
         this._topCalendarBox = null;
+        this._topCalendarContent = null;
+        this._topWeatherBox = null;
+        this._topWeatherData = null;
+        this._topWeatherError = '';
+        this._topWeatherId = 0;
+        this._topWeatherCancellable = null;
         this._topBarParent = null;
         this._topBarHidden = [];
 
@@ -290,6 +300,14 @@ export default class ScheduleExtension extends Extension {
 
         this._setupTopBarCalendar();
         this._renderTopBarCalendar();
+        if (this._topWeatherBox) {
+            this._refreshTopWeather();
+            this._topWeatherId = GLib.timeout_add_seconds(
+                GLib.PRIORITY_DEFAULT, WEATHER_REFRESH_SECONDS, () => {
+                    this._refreshTopWeather();
+                    return GLib.SOURCE_CONTINUE;
+                });
+        }
 
         debug('setup', {DEFAULT_W, DEFAULT_H});
     }
@@ -350,10 +368,20 @@ export default class ScheduleExtension extends Extension {
             Main.layoutManager.disconnect(this._monitorsId);
             this._monitorsId = 0;
         }
+        if (this._topWeatherId) {
+            GLib.source_remove(this._topWeatherId);
+            this._topWeatherId = 0;
+        }
+        this._topWeatherCancellable?.cancel();
+        this._topWeatherCancellable = null;
+        this._topWeatherData = null;
+        this._topWeatherError = '';
         if (this._topCalendarBox) {
             this._topCalendarBox.destroy();
             this._topCalendarBox = null;
         }
+        this._topCalendarContent = null;
+        this._topWeatherBox = null;
         for (const actor of this._topBarHidden) {
             try {
                 actor.show();
@@ -660,14 +688,28 @@ export default class ScheduleExtension extends Extension {
             x_expand: true,
             style_class: 'sc-topbar-calendar',
         });
+        const weatherBox = new St.BoxLayout({
+            vertical: true,
+            x_expand: true,
+            style_class: 'sc-topbar-weather',
+        });
+        const contentBox = new St.BoxLayout({
+            vertical: true,
+            x_expand: true,
+        });
+        box.add_child(weatherBox);
+        box.add_child(contentBox);
         parent.insert_child_at_index(box, 0);
         this._topCalendarBox = box;
+        this._topCalendarContent = contentBox;
+        this._topWeatherBox = weatherBox;
         this._topBarParent = parent;
         this._topBarHidden = hidden;
+        this._renderTopBarWeather();
     }
 
     _renderTopBarCalendar() {
-        const box = this._topCalendarBox;
+        const box = this._topCalendarContent;
         if (!box)
             return;
         box.destroy_all_children();
@@ -680,6 +722,108 @@ export default class ScheduleExtension extends Extension {
             return;
         }
         box.add_child(this._buildCalendar());
+    }
+
+    _renderTopBarWeather() {
+        const box = this._topWeatherBox;
+        if (!box)
+            return;
+        box.destroy_all_children();
+        if (this._topWeatherError) {
+            box.add_child(new St.Label({
+                text: this._topWeatherError,
+                style_class: 'sc-topbar-weather-error',
+            }));
+            return;
+        }
+        const data = this._topWeatherData;
+        if (!data) {
+            box.add_child(new St.Label({
+                text: '天气读取中…',
+                style_class: 'sc-topbar-weather-title',
+            }));
+            return;
+        }
+        const current = [data.name, data.weather, data.temp ? `${data.temp}°` : '']
+            .filter(Boolean).join(' · ');
+        box.add_child(new St.Label({
+            text: `${current || '天气'} · 未来三天`,
+            style_class: 'sc-topbar-weather-title',
+            x_align: Clutter.ActorAlign.START,
+        }));
+        const forecast = Array.isArray(data.forecast) ? data.forecast.slice(0, 3) : [];
+        for (const day of forecast) {
+            const week = String(day.week ?? '').replace('星期', '周');
+            const date = String(day.ymd ?? '').slice(5).replace('-', '/');
+            const high = String(day.high ?? '').replace(/高温|低温|℃|\s/g, '');
+            const low = String(day.low ?? '').replace(/高温|低温|℃|\s/g, '');
+            const row = new St.BoxLayout({
+                x_expand: true,
+                style_class: 'sc-topbar-weather-row',
+            });
+            row.add_child(new St.Label({
+                text: `${date} ${week}`,
+                style_class: 'sc-topbar-weather-date',
+                x_expand: true,
+            }));
+            row.add_child(new St.Label({
+                text: String(day.type ?? ''),
+                style_class: 'sc-topbar-weather-type',
+            }));
+            row.add_child(new St.Label({
+                text: `${low}°~${high}°`,
+                style_class: 'sc-topbar-weather-temp',
+            }));
+            box.add_child(row);
+        }
+    }
+
+    async _refreshTopWeather() {
+        if (!this._topWeatherBox)
+            return;
+        this._topWeatherCancellable?.cancel();
+        const cancellable = new Gio.Cancellable();
+        this._topWeatherCancellable = cancellable;
+        try {
+            const proc = Gio.Subprocess.new(
+                [WEATHER_SCRIPT, '--json'],
+                Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE);
+            const [stdout, stderr] = await proc.communicate_utf8_async(null, cancellable);
+            if (cancellable.is_cancelled())
+                return;
+            const output = (stdout ?? '').trim();
+            if (!proc.get_successful() || (stderr ?? '').trim() || !output) {
+                this._topWeatherError = '天气获取失败';
+                this._renderTopBarWeather();
+                return;
+            }
+            let data;
+            try {
+                data = JSON.parse(output);
+            } catch (e) {
+                this._topWeatherError = '天气数据格式错误';
+                this._renderTopBarWeather();
+                return;
+            }
+            if (!data?.ok) {
+                this._topWeatherError = data?.error ?? '天气获取失败';
+                this._renderTopBarWeather();
+                return;
+            }
+            this._topWeatherData = data;
+            this._topWeatherError = '';
+            this._renderTopBarWeather();
+            debug('topbar-weather', {name: data.name, forecast: (data.forecast || []).length});
+        } catch (e) {
+            if (e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
+                return;
+            this._topWeatherError = '天气获取失败';
+            this._renderTopBarWeather();
+            logError(e, 'schedule: 顶部天气刷新失败');
+        } finally {
+            if (this._topWeatherCancellable === cancellable)
+                this._topWeatherCancellable = null;
+        }
     }
 
     _render() {

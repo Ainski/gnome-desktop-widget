@@ -8,7 +8,7 @@
 #
 # 数据源：中国天气网（weather.com.cn）
 #   d1.weather.com.cn/sk_2d/<AREAID>.html  实时观测（温度/天气现象/湿度/风向风力/AQI）
-#   t.weather.itboy.net/api/weather/city/<AREAID>  今日高低温（该站镜像中国天气网数据）
+#   t.weather.itboy.net/api/weather/city/<AREAID>  今日高低温 + 未来 3 天预报（该站镜像中国天气网数据）
 #
 # 约定：只往 stdout 输出；stderr 必须保持为空（扩展按 stdout 解析）
 
@@ -60,6 +60,8 @@ esc() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/
 
 # ---- 机器可读输出：weather.sh --json ----
 # GNOME 扩展用这个模式；不带参数时保持原来的 Pango markup，前端预览不用改。
+forecast=$("$JQ" -c '(.data.forecast // [])[:3] | map({ymd, week, type, high, low})' <<< "$fc" 2>/dev/null)
+[ -n "$forecast" ] || forecast='[]'
 if [ "${1:-}" = "--json" ]; then
     if [ -z "$temp" ] && [ -z "$weather" ]; then
         "$JQ" -nc --arg name "$NAME" --arg error "天气获取失败" \
@@ -75,9 +77,10 @@ if [ "${1:-}" = "--json" ]; then
             --arg quality "$quality" \
             --arg low "$low" \
             --arg high "$high" \
+            --argjson forecast "$forecast" \
             '{ok:true, name:$name, weather:$weather, temp:$temp,
               humidity:$humidity, wind:$wind, aqi:$aqi, quality:$quality,
-              low:$low, high:$high}'
+              low:$low, high:$high, forecast:$forecast}'
     fi
     exit 0
 fi
