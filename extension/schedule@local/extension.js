@@ -20,7 +20,6 @@ import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {ModalDialog} from 'resource:///org/gnome/shell/ui/modalDialog.js';
-import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import {applyPanelStyle, cssRgba} from './lib/shared/appearance.js';
@@ -54,6 +53,7 @@ const REPEAT_OPTIONS = [
     ['yearly', '每年'],
 ];
 const REPEAT_LABELS = Object.fromEntries(REPEAT_OPTIONS);
+const WEEKDAY_CHARS = ['一', '二', '三', '四', '五', '六', '日'];
 
 function pad2(n) {
     return String(n).padStart(2, '0');
@@ -74,6 +74,37 @@ function monthOf(d) {
 function formatDateTime(d) {
     return `${dateKey(d)} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
+function parseWeekdayText(text) {
+    const raw = String(text ?? '').trim();
+    if (!raw)
+        return [];
+    const cleaned = raw.replace(/[周星期礼拜,，\s]/g, '');
+    const map = {'一': 0, '二': 1, '三': 2, '四': 3, '五': 4, '六': 5, '日': 6, '天': 6};
+    const days = [];
+    for (const ch of cleaned) {
+        if (ch >= '0' && ch <= '6') {
+            days.push(Number(ch));
+            continue;
+        }
+        if (!(ch in map))
+            return null;
+        days.push(map[ch]);
+    }
+    return [...new Set(days)].sort((a, b) => a - b);
+}
+
+function weekdayTextFromArray(days) {
+    return (days || []).map((d) => WEEKDAY_CHARS[d] ?? '').join('');
+}
+
+function inputHasTime(text) {
+    return /\d{1,2}:\d{2}/.test(String(text ?? ''));
+}
+
+function formatTime(date) {
+    return `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+}
+
 function parseLocal(text) {
     const value = String(text ?? '').trim();
     const m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?/.exec(value);
@@ -158,6 +189,9 @@ export default class ScheduleExtension extends Extension {
         this._dialogEditingId = null;
         this._dialogRepeatValue = 'none';
         this._dialogRepeatLabel = null;
+        this._dialogRepeatButton = null;
+        this._dialogRepeatOptions = null;
+        this._dialogWeekdayEntry = null;
         this._dialogRepeatMenu = null;
         this._dialogRepeatItems = null;
         this._dialogPicker = null;
@@ -289,12 +323,11 @@ export default class ScheduleExtension extends Extension {
             this._deleteDialog = null;
             dialog.close();
         }
-        if (this._dialogRepeatMenu) {
-            this._dialogRepeatMenu.destroy();
-            this._dialogRepeatMenu = null;
-        }
         this._dialogRepeatItems = null;
         this._dialogRepeatLabel = null;
+        this._dialogRepeatButton = null;
+        this._dialogRepeatOptions = null;
+        this._dialogWeekdayEntry = null;
         this._dialogRepeatValue = 'none';
         this._dialogPicker = null;
         this._dialogPickerEntry = null;
@@ -1109,11 +1142,14 @@ export default class ScheduleExtension extends Extension {
             this._dialogRepeatLabel.set_text(`重复：${REPEAT_LABELS[value]} ▾`);
         if (this._dialogRepeatItems) {
             for (const [key, item] of Object.entries(this._dialogRepeatItems)) {
-                item.setOrnament(key === value
-                    ? PopupMenu.Ornament.CHECK
-                    : PopupMenu.Ornament.NONE);
+                if (key === value)
+                    item.add_style_class_name('active');
+                else
+                    item.remove_style_class_name('active');
             }
         }
+        if (this._dialogWeekdayEntry)
+            this._dialogWeekdayEntry.visible = value === 'weekly';
     }
 
     _dateRow(entry, allowTime = false) {
@@ -1151,7 +1187,8 @@ export default class ScheduleExtension extends Extension {
             hour: seed.getHours(),
             minute: seed.getMinutes(),
         };
-        this._dialogPickerWithTime = !!allowTime && this._dialogRepeatValue === 'none';
+        this._dialogPickerWithTime = !!allowTime
+            && (this._dialogRepeatValue === 'none' || inputHasTime(entry.get_text()));
         this._dialogPickerSeq++;
         this._dialogPicker.show();
         this._renderDatePicker();
@@ -1356,14 +1393,19 @@ export default class ScheduleExtension extends Extension {
         const defaultStart = this._defaultStart();
         const defaultEnd = new Date(defaultStart.getTime() + 3600 * 1000);
         const startText = editing
-            ? (editing.recurring ? editing.repeat_start : storedStart(editing))
+            ? (editing.recurring
+                ? `${editing.repeat_start}${editing.start_time ? ` ${String(editing.start_time).slice(0, 5)}` : ''}`
+                : storedStart(editing))
             : (preset?.start ?? formatDateTime(defaultStart));
         const endText = editing
-            ? (editing.recurring ? '' : (editing.end_at ? storedDateTime(editing.end_at) : ''))
+            ? (editing.recurring
+                ? (editing.end_time ? `${editing.repeat_start} ${String(editing.end_time).slice(0, 5)}` : '')
+                : (editing.end_at ? storedDateTime(editing.end_at) : ''))
             : (preset ? (preset.end ?? '') : formatDateTime(defaultEnd));
         const titleText = editing ? editing.title : (preset?.title ?? '');
         const notesText = editing ? (editing.notes ?? '') : (preset?.notes ?? '');
         const repeatText = editing?.recurring ? (editing.repeat_freq ?? '') : '';
+        const weekdayText = editing?.recurring ? weekdayTextFromArray(editing.repeat_weekdays) : '';
         const repeatUntilText = editing?.recurring ? (editing.repeat_until ?? '') : '';
 
         const dialog = new ModalDialog({
@@ -1427,6 +1469,13 @@ export default class ScheduleExtension extends Extension {
             text: repeatUntilText,
             x_expand: true,
         });
+        const weekdayEntry = new St.Entry({
+            hint_text: '每周几（如 二三四，留空按开始日）',
+            text: weekdayText,
+            x_expand: true,
+            visible: repeatText === 'weekly',
+        });
+        this._dialogWeekdayEntry = weekdayEntry;
         const picker = new St.BoxLayout({
             vertical: true,
             style_class: 'sc-date-picker',
@@ -1436,26 +1485,33 @@ export default class ScheduleExtension extends Extension {
         this._dialogPickerEntry = null;
         this._dialogPickerMonth = null;
 
-        const repeatMenu = new PopupMenu.PopupMenu(repeatButton, 0.5, St.Side.TOP);
-        Main.uiGroup.add_child(repeatMenu.actor);
-        repeatMenu.actor.hide();
-        this._dialogRepeatMenu = repeatMenu;
         this._dialogRepeatLabel = repeatLabel;
+        this._dialogRepeatButton = repeatButton;
         this._dialogRepeatItems = {};
+        const repeatOptions = new St.BoxLayout({
+            vertical: true,
+            style_class: 'sc-repeat-options',
+            visible: false,
+        });
+        this._dialogRepeatOptions = repeatOptions;
         for (const [value, label] of REPEAT_OPTIONS) {
-            const item = new PopupMenu.PopupMenuItem(label);
-            item.connect('activate', () => {
-                this._setDialogRepeat(value);
-                repeatMenu.close();
+            const option = new St.Button({
+                style_class: 'sc-repeat-option',
+                can_focus: true,
             });
-            repeatMenu.addMenuItem(item);
-            this._dialogRepeatItems[value] = item;
+            option.set_child(new St.Label({
+                text: label,
+                style_class: 'sc-repeat-option-label',
+            }));
+            option.connect('clicked', () => {
+                this._setDialogRepeat(value);
+                repeatOptions.hide();
+            });
+            repeatOptions.add_child(option);
+            this._dialogRepeatItems[value] = option;
         }
         repeatButton.connect('clicked', () => {
-            if (repeatMenu.isOpen)
-                repeatMenu.close();
-            else
-                repeatMenu.open();
+            repeatOptions.visible = !repeatOptions.visible;
         });
         if (editing && !editing.recurring)
             repeatButton.set_reactive(false);
@@ -1465,6 +1521,8 @@ export default class ScheduleExtension extends Extension {
         content.add_child(this._dateRow(endEntry, true));
         content.add_child(notesEntry);
         content.add_child(repeatButton);
+        content.add_child(repeatOptions);
+        content.add_child(weekdayEntry);
         content.add_child(this._dateRow(repeatUntilEntry));
         content.add_child(picker);
 
@@ -1498,12 +1556,11 @@ export default class ScheduleExtension extends Extension {
         });
         dialog.setInitialKeyFocus(titleEntry);
         dialog.connect('closed', () => {
-            if (this._dialogRepeatMenu) {
-                this._dialogRepeatMenu.destroy();
-                this._dialogRepeatMenu = null;
-            }
             this._dialogRepeatItems = null;
             this._dialogRepeatLabel = null;
+            this._dialogRepeatButton = null;
+            this._dialogRepeatOptions = null;
+            this._dialogWeekdayEntry = null;
             this._dialogRepeatValue = 'none';
             this._dialogPicker = null;
             this._dialogPickerEntry = null;
@@ -1522,12 +1579,11 @@ export default class ScheduleExtension extends Extension {
             }
         });
         if (!dialog.open()) {
-            if (this._dialogRepeatMenu) {
-                this._dialogRepeatMenu.destroy();
-                this._dialogRepeatMenu = null;
-            }
             this._dialogRepeatItems = null;
             this._dialogRepeatLabel = null;
+            this._dialogRepeatButton = null;
+            this._dialogRepeatOptions = null;
+            this._dialogWeekdayEntry = null;
             this._dialogRepeatValue = 'none';
             this._dialogPicker = null;
             this._dialogPickerEntry = null;
@@ -1564,6 +1620,9 @@ export default class ScheduleExtension extends Extension {
         const notes = entries.notes.get_text().trim();
         const repeat = this._dialogRepeatValue;
         const repeatUntilText = entries.repeatUntil.get_text().trim();
+        const repeatWeekdays = repeat === 'weekly'
+            ? parseWeekdayText(this._dialogWeekdayEntry?.get_text() ?? '')
+            : [];
         const fail = (text) => {
             if (this._dialogError)
                 this._dialogError.set_text(text);
@@ -1589,6 +1648,14 @@ export default class ScheduleExtension extends Extension {
         const editingItem = editingId
             ? this._items.find((it) => String(it.id) === String(editingId))
             : null;
+        const startHasTime = inputHasTime(startText);
+        let startTimeValue = null;
+        let endTimeValue = null;
+        let endDate = null;
+        if (repeatWeekdays === null) {
+            fail('重复星期只能是 一 到 日，例如二三四');
+            return;
+        }
         if (repeat !== 'none') {
             if (editingItem && !editingItem.recurring) {
                 fail('已有日程不能改成周期任务，请新建一个周期任务');
@@ -1607,11 +1674,29 @@ export default class ScheduleExtension extends Extension {
                 fail('周期结束日期不能早于开始日期');
                 return;
             }
+            if (startHasTime) {
+                startTimeValue = formatTime(startDate);
+                if (endText) {
+                    endDate = parseLocal(endText);
+                    if (!endDate) {
+                        fail('结束时间格式应为 YYYY-MM-DD 或 YYYY-MM-DD HH:MM');
+                        return;
+                    }
+                    if (endDate < startDate) {
+                        fail('结束时间不能早于开始时间');
+                        return;
+                    }
+                    endTimeValue = formatTime(endDate);
+                }
+            } else if (endText) {
+                fail('全天周期任务不需要结束时间');
+                return;
+            }
         } else if (editingItem?.recurring) {
             fail('周期任务不能改成不重复，请删除后新建');
             return;
         } else if (endText) {
-            const endDate = parseLocal(endText);
+            endDate = parseLocal(endText);
             if (!endDate) {
                 fail('结束时间格式应为 YYYY-MM-DD 或 YYYY-MM-DD HH:MM');
                 return;
@@ -1630,11 +1715,13 @@ export default class ScheduleExtension extends Extension {
                 ? {
                     title,
                     start_at: dateKey(startDate),
-                    end_at: null,
+                    start_time: startHasTime ? startTimeValue : null,
+                    end_time: startHasTime ? endTimeValue : null,
+                    all_day: !startHasTime,
                     notes,
-                    all_day: true,
                     repeat_freq: repeat,
                     repeat_until: dateKey(parseLocal(repeatUntilText)),
+                    repeat_weekdays: repeatWeekdays,
                 }
                 : {
                     title,

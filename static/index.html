@@ -332,6 +332,12 @@
     border: 1px solid var(--line); background: var(--panel-2); color: var(--fg); font: inherit;
     color-scheme: dark; min-width: 0; }
   .sched-repeat-row select:focus, .sched-repeat-row input:focus { border-color: var(--line-strong); }
+  .sched-weekdays { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 8px;
+                    color: var(--muted); font-size: 12px; }
+  .sched-weekdays[hidden] { display: none; }
+  .sched-weekdays label { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+  .sched-weekdays input { padding: 0; width: auto; min-width: 0; border: 0; background: transparent;
+                          accent-color: var(--accent); color-scheme: dark; }
   .sched-allday input { padding: 0; width: auto; min-width: 0; border: 0; background: transparent;
                         accent-color: var(--accent); color-scheme: dark; }
   .sched-subbar { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
@@ -525,10 +531,20 @@
           <input id="schedRepeatUntil" type="date" disabled>
         </label>
       </div>
+      <div class="sched-weekdays" id="schedWeekdays" hidden>
+        <span>每周：</span>
+        <label><input type="checkbox" data-weekday="0">周一</label>
+        <label><input type="checkbox" data-weekday="1">周二</label>
+        <label><input type="checkbox" data-weekday="2">周三</label>
+        <label><input type="checkbox" data-weekday="3">周四</label>
+        <label><input type="checkbox" data-weekday="4">周五</label>
+        <label><input type="checkbox" data-weekday="5">周六</label>
+        <label><input type="checkbox" data-weekday="6">周日</label>
+      </div>
       <div class="status" id="schedStatus"></div>
       <div class="hint">
         日程和配置网页由 systemd 用户服务自启动。允许日程时间重叠，不做互斥检查。
-        周期任务按日期、全天计算；只显示下一次，过去后不再保留。
+        周期任务可设置具体时间（取消勾选全天即可）；每周可选星期（如二三四）；只显示下一次，过去后不再保留。
       </div>
     </div>
     <div class="card">
@@ -1230,6 +1246,20 @@ function schedInitForm() {
   $("schedStart").value = schedDatetimeLocal(start);
   $("schedEnd").value = schedDatetimeLocal(end);
 }
+function schedWeekdayValues() {
+  return [...document.querySelectorAll("#schedWeekdays input[data-weekday]:checked")]
+    .map((cb) => Number(cb.dataset.weekday));
+}
+function schedSetWeekdays(days) {
+  const set = new Set((days || []).map(Number));
+  for (const cb of document.querySelectorAll("#schedWeekdays input[data-weekday]"))
+    cb.checked = set.has(Number(cb.dataset.weekday));
+}
+function schedSyncWeekdays() {
+  const box = $("schedWeekdays");
+  if (box)
+    box.hidden = $("schedRepeat").value !== "weekly";
+}
 function resetScheduleForm() {
   schedEditingId = null;
   $("schedFormTitle").textContent = "添加日程";
@@ -1241,6 +1271,8 @@ function resetScheduleForm() {
   $("schedRepeat").value = "none";
   $("schedRepeatUntil").value = "";
   $("schedRepeatUntil").disabled = true;
+  schedSetWeekdays([]);
+  schedSyncWeekdays();
   $("schedAdd").textContent = "添加";
   $("schedCancelEdit").hidden = true;
   schedInitForm();
@@ -1254,8 +1286,12 @@ function startEditSchedule(id) {
   $("schedTitle").value = item.title || "";
   const start = String(item.start_at || "").replace("T", " ");
   if (item.recurring) {
-    $("schedStart").value = String(item.repeat_start || "").slice(0, 10) + "T00:00";
-    $("schedEnd").value = "";
+    const repeatDate = String(item.repeat_start || "").slice(0, 10);
+    const startTime = item.start_time ? String(item.start_time).slice(0, 5) : "00:00";
+    $("schedStart").value = repeatDate + "T" + startTime;
+    $("schedEnd").value = item.end_time
+      ? repeatDate + "T" + String(item.end_time).slice(0, 5)
+      : "";
     $("schedRepeat").value = item.repeat_freq || "none";
     $("schedRepeatUntil").value = item.repeat_until || "";
     $("schedRepeat").disabled = false;
@@ -1273,9 +1309,16 @@ function startEditSchedule(id) {
     $("schedRepeat").disabled = true;
     $("schedRepeatUntil").disabled = true;
   }
+  if (item.recurring) {
+    schedSetWeekdays(item.repeat_weekdays || []);
+    schedSyncWeekdays();
+  } else {
+    schedSetWeekdays([]);
+    schedSyncWeekdays();
+  }
   $("schedNotes").value = item.notes || "";
-  $("schedAllDay").checked = item.recurring ? true : !!item.all_day;
-  $("schedEnd").disabled = item.recurring ? true : !!item.all_day;
+  $("schedAllDay").checked = !!item.all_day;
+  $("schedEnd").disabled = !!item.all_day;
   $("schedAdd").textContent = "保存修改";
   $("schedCancelEdit").hidden = false;
   setSchedStatus("正在编辑，可直接修改后保存", "");
@@ -1290,6 +1333,7 @@ async function addScheduleFromWeb() {
   const allDay = $("schedAllDay").checked;
   const repeat = $("schedRepeat").value;
   const repeatUntil = $("schedRepeatUntil").value;
+  const repeatWeekdays = repeat === "weekly" ? schedWeekdayValues() : [];
   if (!title) { setSchedStatus("先填标题", "bad"); return; }
   if (!start) { setSchedStatus("先选开始时间", "bad"); return; }
   const editingId = schedEditingId;
@@ -1322,10 +1366,12 @@ async function addScheduleFromWeb() {
           title,
           notes,
           start_at: start.slice(0, 10),
-          end_at: null,
-          all_day: true,
+          start_time: allDay ? null : (start.slice(11, 16) || null),
+          end_time: allDay ? null : (end ? (end.slice(11, 16) || null) : null),
+          all_day: allDay,
           repeat_freq: repeat,
           repeat_until: repeatUntil,
+          repeat_weekdays: repeatWeekdays,
         }
       : {
           title,
@@ -1451,12 +1497,8 @@ $("schedAllDay").addEventListener("change", () => {
   $("schedEnd").disabled = $("schedAllDay").checked;
 });
 $("schedRepeat").addEventListener("change", () => {
-  const repeat = $("schedRepeat").value;
-  $("schedRepeatUntil").disabled = repeat === "none";
-  if (repeat !== "none") {
-    $("schedAllDay").checked = true;
-    $("schedEnd").disabled = true;
-  }
+  $("schedRepeatUntil").disabled = $("schedRepeat").value === "none";
+  schedSyncWeekdays();
 });
 schedBindEvents();
 schedInitForm();

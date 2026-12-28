@@ -97,7 +97,10 @@ CREATE TABLE IF NOT EXISTS recurring_tasks (
     notes TEXT NULL,
     start_date DATE NOT NULL,
     end_date DATE NOT NULL,
+    start_time TIME NULL,
+    end_time TIME NULL,
     frequency ENUM('daily','weekly','monthly','yearly') NOT NULL,
+    weekdays VARCHAR(32) NULL,
     status ENUM('todo','doing','done') NOT NULL DEFAULT 'todo',
     occurrence_date DATE NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -125,6 +128,24 @@ def ensure_schema() -> None:
                 cur.execute(
                     "ALTER TABLE schedules ADD COLUMN all_day TINYINT(1) "
                     "NOT NULL DEFAULT 0 AFTER status"
+                )
+            cur.execute("SHOW COLUMNS FROM recurring_tasks LIKE 'start_time'")
+            if cur.fetchone() is None:
+                cur.execute(
+                    "ALTER TABLE recurring_tasks ADD COLUMN start_time TIME NULL "
+                    "AFTER end_date"
+                )
+            cur.execute("SHOW COLUMNS FROM recurring_tasks LIKE 'end_time'")
+            if cur.fetchone() is None:
+                cur.execute(
+                    "ALTER TABLE recurring_tasks ADD COLUMN end_time TIME NULL "
+                    "AFTER start_time"
+                )
+            cur.execute("SHOW COLUMNS FROM recurring_tasks LIKE 'weekdays'")
+            if cur.fetchone() is None:
+                cur.execute(
+                    "ALTER TABLE recurring_tasks ADD COLUMN weekdays VARCHAR(32) NULL "
+                    "AFTER frequency"
                 )
     finally:
         conn.close()
@@ -178,6 +199,69 @@ def parse_day(value, field: str) -> date:
     return parse_local(value, field).date()
 
 
+def parse_time_value(value, field: str) -> time | None:
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    try:
+        parsed = time.fromisoformat(str(value).strip())
+    except ValueError as exc:
+        raise ValueError(f"{field} 时间格式应为 HH:MM") from exc
+    return parsed.replace(microsecond=0)
+
+
+WEEKDAY_NAMES = {
+    'mon': 0, 'monday': 0, '一': 0,
+    'tue': 1, 'tuesday': 1, '二': 1,
+    'wed': 2, 'wednesday': 2, '三': 2,
+    'thu': 3, 'thursday': 3, '四': 3,
+    'fri': 4, 'friday': 4, '五': 4,
+    'sat': 5, 'saturday': 5, '六': 5,
+    'sun': 6, 'sunday': 6, '日': 6, '天': 6,
+}
+
+
+def parse_weekdays(value) -> list[int]:
+    """0=周一 ... 6=周日；接受数组、逗号字符串或英文/中文名。"""
+    if value is None or value == "":
+        return []
+    parts = value if isinstance(value, (list, tuple)) else str(value).split(',')
+    days = []
+    for part in parts:
+        text = str(part).strip().lower()
+        if not text:
+            continue
+        if text.isdigit():
+            day = int(text)
+        else:
+            day = WEEKDAY_NAMES.get(text, -1)
+        if day < 0 or day > 6:
+            raise ValueError("重复星期只能是周一到周日（0-6 或 mon-sun）")
+        days.append(day)
+    return sorted(set(days))
+
+
+def weekdays_from_row(value) -> list[int]:
+    return parse_weekdays(value) if value else []
+
+
+def time_from_row(value) -> time | None:
+    if value is None:
+        return None
+    if isinstance(value, time):
+        return value
+    if isinstance(value, timedelta):
+        total = int(value.total_seconds())
+        return time((total // 3600) % 24, (total % 3600) // 60, total % 60)
+    return time.fromisoformat(str(value))
+
+
+def check_recurring_times(start_time: time | None, end_time: time | None) -> None:
+    if start_time is None and end_time is not None:
+        raise ValueError("有结束时间时必须填写开始时间")
+    if start_time is not None and end_time is not None and end_time < start_time:
+        raise ValueError("结束时间不能早于开始时间")
+
+
 def add_months(day: date, months: int) -> date:
     total = day.year * 12 + (day.month - 1) + months
     year, month = divmod(total, 12)
@@ -186,9 +270,16 @@ def add_months(day: date, months: int) -> date:
     return date(year, month, min(day.day, last))
 
 
-def next_occurrence(start_date: date, end_date: date, frequency: str, today: date) -> date | None:
+def next_occurrence(start_date: date, end_date: date, frequency: str, today: date, weekdays=None) -> date | None:
     """返回 >= today 的下一次日期；超过结束日期返回 None。"""
     if start_date > end_date:
+        return None
+    if frequency == "weekly" and weekdays:
+        candidate = max(start_date, today)
+        while candidate <= end_date:
+            if candidate.weekday() in weekdays:
+                return candidate
+            candidate += timedelta(days=1)
         return None
     if frequency in ("daily", "weekly"):
         step = 1 if frequency == "daily" else 7
@@ -218,19 +309,30 @@ def next_occurrence(start_date: date, end_date: date, frequency: str, today: dat
 
 
 def recurring_json(row: dict, occurrence_date: date) -> dict:
+    start_time = time_from_row(row.get("start_time"))
+    end_time = time_from_row(row.get("end_time"))
+    start_at = f"{occurrence_date.isoformat()}T00:00:00"
+    end_at = None
+    if start_time is not None:
+        start_at = f"{occurrence_date.isoformat()}T{start_time.strftime('%H:%M:%S')}"
+    if end_time is not None:
+        end_at = f"{occurrence_date.isoformat()}T{end_time.strftime('%H:%M:%S')}"
     return {
         "id": f"r:{int(row['id'])}",
         "title": row["title"],
         "notes": row.get("notes") or "",
-        "start_at": f"{occurrence_date.isoformat()}T00:00:00",
-        "end_at": None,
+        "start_at": start_at,
+        "end_at": end_at,
         "status": row["status"],
-        "all_day": True,
+        "all_day": start_time is None,
+        "start_time": start_time.strftime("%H:%M") if start_time is not None else None,
+        "end_time": end_time.strftime("%H:%M") if end_time is not None else None,
         "created_at": fmt_dt(row.get("created_at")),
         "updated_at": fmt_dt(row.get("updated_at")),
         "recurring": True,
         "rule_id": int(row["id"]),
         "repeat_freq": row["frequency"],
+        "repeat_weekdays": weekdays_from_row(row.get("weekdays")),
         "repeat_start": row["start_date"].isoformat(),
         "repeat_until": row["end_date"].isoformat(),
         "occurrence_date": occurrence_date.isoformat(),
@@ -275,7 +377,8 @@ def check_range(start: datetime, end: datetime | None) -> None:
 
 
 def advance_recurring_row(cur, row: dict, today: date) -> dict | None:
-    next_date = next_occurrence(row["start_date"], row["end_date"], row["frequency"], today)
+    next_date = next_occurrence(row["start_date"], row["end_date"], row["frequency"], today,
+                                weekdays_from_row(row.get("weekdays")))
     if next_date is None:
         return None
     if row["occurrence_date"] != next_date:
@@ -410,9 +513,15 @@ def create_recurring(payload: dict) -> dict:
         raise ValueError("周期任务需要填写结束日期 repeat_until")
     end_date = parse_day(end_text, "重复结束日期")
     frequency = validate_frequency(payload.get("repeat_freq"))
+    start_time = parse_time_value(payload.get("start_time"), "start_time")
+    end_time = parse_time_value(payload.get("end_time"), "end_time")
+    check_recurring_times(start_time, end_time)
+    weekdays = parse_weekdays(payload.get("repeat_weekdays"))
+    if frequency != "weekly":
+        weekdays = []
     if end_date < start_date:
         raise ValueError("结束日期不能早于开始日期")
-    next_date = next_occurrence(start_date, end_date, frequency, today_local())
+    next_date = next_occurrence(start_date, end_date, frequency, today_local(), weekdays)
     if next_date is None:
         raise ValueError("这个周期范围内没有下一次任务")
 
@@ -421,9 +530,12 @@ def create_recurring(payload: dict) -> dict:
         with conn.cursor() as cur:
             cur.execute(
                 "INSERT INTO recurring_tasks "
-                "(title, notes, start_date, end_date, frequency, status, occurrence_date) "
-                "VALUES (%s, %s, %s, %s, %s, 'todo', %s)",
-                (title, notes, start_date, end_date, frequency, next_date),
+                "(title, notes, start_date, end_date, start_time, end_time, "
+                "frequency, weekdays, status, occurrence_date) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'todo', %s)",
+                (title, notes, start_date, end_date, start_time, end_time,
+                 frequency, ",".join(str(d) for d in weekdays) if weekdays else None,
+                 next_date),
             )
             rid = int(cur.lastrowid)
             cur.execute("SELECT * FROM recurring_tasks WHERE id=%s", (rid,))
@@ -548,7 +660,10 @@ def update_recurring(rid: int, payload: dict) -> dict | None:
             notes = row["notes"] or ""
             start_date = row["start_date"]
             end_date = row["end_date"]
+            start_time = time_from_row(row.get("start_time"))
+            end_time = time_from_row(row.get("end_time"))
             frequency = row["frequency"]
+            weekdays = weekdays_from_row(row.get("weekdays"))
             status = row["status"]
 
             if "title" in payload:
@@ -564,14 +679,23 @@ def update_recurring(rid: int, payload: dict) -> dict | None:
                 start_date = parse_day(payload["repeat_start"], "开始日期")
             elif "start_at" in payload:
                 start_date = parse_day(payload["start_at"], "开始日期")
+            if "repeat_weekdays" in payload:
+                weekdays = parse_weekdays(payload.get("repeat_weekdays"))
+                if frequency != "weekly":
+                    weekdays = []
             if "repeat_until" in payload:
                 if not payload.get("repeat_until"):
                     raise ValueError("周期任务需要填写结束日期 repeat_until")
                 end_date = parse_day(payload["repeat_until"], "重复结束日期")
+            if "start_time" in payload:
+                start_time = parse_time_value(payload.get("start_time"), "start_time")
+            if "end_time" in payload:
+                end_time = parse_time_value(payload.get("end_time"), "end_time")
+            check_recurring_times(start_time, end_time)
             if end_date < start_date:
                 raise ValueError("结束日期不能早于开始日期")
 
-            next_date = next_occurrence(start_date, end_date, frequency, today_local())
+            next_date = next_occurrence(start_date, end_date, frequency, today_local(), weekdays)
             if next_date is None:
                 raise ValueError("这个周期范围内没有下一次任务")
 
@@ -586,9 +710,12 @@ def update_recurring(rid: int, payload: dict) -> dict | None:
 
             cur.execute(
                 "UPDATE recurring_tasks "
-                "SET title=%s, notes=%s, start_date=%s, end_date=%s, frequency=%s, "
+                "SET title=%s, notes=%s, start_date=%s, end_date=%s, "
+                "start_time=%s, end_time=%s, frequency=%s, weekdays=%s, "
                 "status=%s, occurrence_date=%s WHERE id=%s",
-                (title, notes, start_date, end_date, frequency, status, next_date, rid),
+                (title, notes, start_date, end_date, start_time, end_time,
+                 frequency, ",".join(str(d) for d in weekdays) if weekdays else None,
+                 status, next_date, rid),
             )
             cur.execute("SELECT * FROM recurring_tasks WHERE id=%s", (rid,))
             return recurring_json(cur.fetchone(), next_date)

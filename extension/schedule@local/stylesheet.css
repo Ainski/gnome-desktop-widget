@@ -126,3 +126,12 @@
                      background-color: rgba(255, 180, 92, 0.08); }
 .sc-picker-confirm:hover { background-color: rgba(255, 180, 92, 0.16); }
 .sc-picker-confirm-label { font-size: 9pt; }
+
+.sc-repeat-options { spacing: 2px; padding: 4px; border-radius: 8px;
+                     border: 1px solid rgba(255, 180, 92, 0.18);
+                     background-color: rgba(20, 13, 9, 0.55); }
+.sc-repeat-option { padding: 4px 8px; border-radius: 6px; border: 0;
+                    background-color: transparent; }
+.sc-repeat-option:hover { background-color: rgba(255, 180, 92, 0.10); }
+.sc-repeat-option.active { background-color: rgba(255, 180, 92, 0.18); }
+.sc-repeat-option-label { font-size: 9.5pt; }
