@@ -111,3 +111,18 @@
                  background-color: transparent; }
 .sc-picker-day:hover { background-color: rgba(255, 180, 92, 0.12); }
 .sc-picker-day-label { font-size: 9pt; }
+
+.sc-picker-time { spacing: 8px; }
+.sc-picker-wheel { spacing: 2px; }
+.sc-picker-wheel-label { font-size: 8pt; color: #b08e70; }
+.sc-picker-wheel-scroll { height: 96px; }
+.sc-picker-wheel-box { spacing: 0; }
+.sc-picker-time-item { height: 24px; padding: 1px 6px; border-radius: 6px;
+                       border: 0; background-color: transparent; }
+.sc-picker-time-item:hover { background-color: rgba(255, 180, 92, 0.12); }
+.sc-picker-time-label { font-size: 9pt; }
+.sc-picker-confirm { padding: 4px 10px; border-radius: 6px;
+                     border: 1px solid rgba(255, 180, 92, 0.22);
+                     background-color: rgba(255, 180, 92, 0.08); }
+.sc-picker-confirm:hover { background-color: rgba(255, 180, 92, 0.16); }
+.sc-picker-confirm-label { font-size: 9pt; }

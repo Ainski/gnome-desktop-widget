@@ -163,6 +163,10 @@ export default class ScheduleExtension extends Extension {
         this._dialogPicker = null;
         this._dialogPickerEntry = null;
         this._dialogPickerMonth = null;
+        this._dialogPickerDate = null;
+        this._dialogPickerTime = null;
+        this._dialogPickerWithTime = false;
+        this._dialogPickerSeq = 0;
         this._clipboard = null;
         this._clipboardReady = false;
         this._clipboardBusy = false;
@@ -295,6 +299,10 @@ export default class ScheduleExtension extends Extension {
         this._dialogPicker = null;
         this._dialogPickerEntry = null;
         this._dialogPickerMonth = null;
+        this._dialogPickerDate = null;
+        this._dialogPickerTime = null;
+        this._dialogPickerWithTime = false;
+        this._dialogPickerSeq++;
         if (this._startupId) {
             Main.layoutManager.disconnect(this._startupId);
             this._startupId = 0;
@@ -1108,7 +1116,7 @@ export default class ScheduleExtension extends Extension {
         }
     }
 
-    _dateRow(entry) {
+    _dateRow(entry, allowTime = false) {
         const row = new St.BoxLayout({
             x_expand: true,
             style_class: 'sc-date-row',
@@ -1122,12 +1130,12 @@ export default class ScheduleExtension extends Extension {
             text: '⚙',
             style_class: 'sc-date-pick-label',
         }));
-        button.connect('clicked', () => this._openDatePicker(entry));
+        button.connect('clicked', () => this._openDatePicker(entry, allowTime));
         row.add_child(button);
         return row;
     }
 
-    _openDatePicker(entry) {
+    _openDatePicker(entry, allowTime = false) {
         if (!this._dialogPicker)
             return;
         if (this._dialogPickerEntry === entry && this._dialogPicker.visible) {
@@ -1138,6 +1146,13 @@ export default class ScheduleExtension extends Extension {
         const seed = parsed ?? new Date();
         this._dialogPickerEntry = entry;
         this._dialogPickerMonth = new Date(seed.getFullYear(), seed.getMonth(), 1);
+        this._dialogPickerDate = dateKey(seed);
+        this._dialogPickerTime = {
+            hour: seed.getHours(),
+            minute: seed.getMinutes(),
+        };
+        this._dialogPickerWithTime = !!allowTime && this._dialogRepeatValue === 'none';
+        this._dialogPickerSeq++;
         this._dialogPicker.show();
         this._renderDatePicker();
     }
@@ -1149,6 +1164,10 @@ export default class ScheduleExtension extends Extension {
         }
         this._dialogPickerEntry = null;
         this._dialogPickerMonth = null;
+        this._dialogPickerDate = null;
+        this._dialogPickerTime = null;
+        this._dialogPickerWithTime = false;
+        this._dialogPickerSeq++;
     }
 
     _shiftDatePicker(delta) {
@@ -1160,12 +1179,79 @@ export default class ScheduleExtension extends Extension {
         this._renderDatePicker();
     }
 
+    _applyDatePicker() {
+        const entry = this._dialogPickerEntry;
+        const date = this._dialogPickerDate;
+        if (!entry || !date)
+            return;
+        if (this._dialogPickerWithTime) {
+            const {hour, minute} = this._dialogPickerTime;
+            entry.set_text(`${date} ${pad2(hour)}:${pad2(minute)}`);
+        } else {
+            entry.set_text(date);
+        }
+        this._closeDatePicker();
+    }
+
+    _buildTimeWheel(kind, count, seq) {
+        const wrap = new St.BoxLayout({
+            vertical: true,
+            x_expand: true,
+            style_class: 'sc-picker-wheel',
+        });
+        wrap.add_child(new St.Label({
+            text: kind === 'hour' ? '时' : '分',
+            style_class: 'sc-picker-wheel-label',
+            x_align: Clutter.ActorAlign.CENTER,
+        }));
+        const scroll = new St.ScrollView({
+            style_class: 'sc-picker-wheel-scroll',
+            hscrollbar_policy: St.PolicyType.NEVER,
+            vscrollbar_policy: St.PolicyType.NEVER,
+            x_expand: true,
+        });
+        const items = new St.BoxLayout({
+            vertical: true,
+            style_class: 'sc-picker-wheel-box',
+        });
+        const selected = this._dialogPickerTime[kind];
+        for (let i = 0; i < count; i++) {
+            const button = new St.Button({
+                style_class: 'sc-picker-time-item',
+                can_focus: true,
+            });
+            button.set_child(new St.Label({
+                text: pad2(i),
+                style_class: 'sc-picker-time-label',
+                x_align: Clutter.ActorAlign.CENTER,
+                style: `color: ${i === selected ? COLORS.accent : COLORS.text};`,
+            }));
+            button.connect('clicked', () => {
+                this._dialogPickerTime[kind] = i;
+                this._renderDatePicker();
+            });
+            items.add_child(button);
+        }
+        scroll.set_child(items);
+        wrap.add_child(scroll);
+        GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+            if (this._dialogPickerSeq !== seq)
+                return GLib.SOURCE_REMOVE;
+            const adj = scroll.vadjustment ?? scroll.vscroll.adjustment;
+            if (adj)
+                adj.set_value(selected * 24);
+            return GLib.SOURCE_REMOVE;
+        });
+        return wrap;
+    }
+
     _renderDatePicker() {
         const box = this._dialogPicker;
         const month = this._dialogPickerMonth;
         if (!box || !month)
             return;
 
+        const seq = ++this._dialogPickerSeq;
         box.destroy_all_children();
         const y = month.getFullYear();
         const m = month.getMonth();
@@ -1210,8 +1296,7 @@ export default class ScheduleExtension extends Extension {
             style_class: 'sc-picker-grid',
         });
 
-        const selected = parseLocal(this._dialogPickerEntry?.get_text().trim() ?? '');
-        const selectedKey = selected ? dateKey(selected) : '';
+        const selectedKey = this._dialogPickerDate;
         const todayKey = dateKey(new Date());
         const first = new Date(y, m, 1);
         const offset = (first.getDay() + 6) % 7;
@@ -1234,13 +1319,34 @@ export default class ScheduleExtension extends Extension {
                 style: `color: ${color};`,
             }));
             day.connect('clicked', () => {
-                if (this._dialogPickerEntry)
-                    this._dialogPickerEntry.set_text(key);
-                this._closeDatePicker();
+                this._dialogPickerDate = key;
+                this._renderDatePicker();
             });
             grid.layout_manager.attach(day, i % 7, Math.floor(i / 7), 1, 1);
         }
         box.add_child(grid);
+
+        if (this._dialogPickerWithTime) {
+            const timeRow = new St.BoxLayout({
+                x_expand: true,
+                style_class: 'sc-picker-time',
+            });
+            timeRow.add_child(this._buildTimeWheel('hour', 24, seq));
+            timeRow.add_child(this._buildTimeWheel('minute', 60, seq));
+            box.add_child(timeRow);
+        }
+
+        const confirm = new St.Button({
+            style_class: 'sc-picker-confirm',
+            can_focus: true,
+            x_align: Clutter.ActorAlign.END,
+        });
+        confirm.set_child(new St.Label({
+            text: '确定',
+            style_class: 'sc-picker-confirm-label',
+        }));
+        confirm.connect('clicked', () => this._applyDatePicker());
+        box.add_child(confirm);
     }
 
     _openAddDialog(preset = null, prompt = false, editing = null) {
@@ -1355,8 +1461,8 @@ export default class ScheduleExtension extends Extension {
             repeatButton.set_reactive(false);
 
         content.add_child(titleEntry);
-        content.add_child(this._dateRow(startEntry));
-        content.add_child(this._dateRow(endEntry));
+        content.add_child(this._dateRow(startEntry, true));
+        content.add_child(this._dateRow(endEntry, true));
         content.add_child(notesEntry);
         content.add_child(repeatButton);
         content.add_child(this._dateRow(repeatUntilEntry));
@@ -1402,6 +1508,10 @@ export default class ScheduleExtension extends Extension {
             this._dialogPicker = null;
             this._dialogPickerEntry = null;
             this._dialogPickerMonth = null;
+            this._dialogPickerDate = null;
+            this._dialogPickerTime = null;
+            this._dialogPickerWithTime = false;
+            this._dialogPickerSeq++;
             if (this._dialog === dialog) {
                 this._dialog = null;
                 this._dialogEntries = null;
@@ -1422,6 +1532,10 @@ export default class ScheduleExtension extends Extension {
             this._dialogPicker = null;
             this._dialogPickerEntry = null;
             this._dialogPickerMonth = null;
+            this._dialogPickerDate = null;
+            this._dialogPickerTime = null;
+            this._dialogPickerWithTime = false;
+            this._dialogPickerSeq++;
             this._dialog = null;
             this._dialogEntries = null;
             this._dialogError = null;
