@@ -14,9 +14,9 @@
 
 - **桌面挂件 `desktop-widget@local`**：190×190 Cairo 模拟表盘 + 4×2 天气表格，天气数据精确到区县；
 - **快捷访问 `quick-access@local`**：常用网址 / 文件 / 应用的一键入口，列表可滚动；
-- **日程 `schedule@local`**：月历 + 选中日期日程列表，以及「待办 / 进行中 / 已完成」看板（只显示今天前后 3 天）；右上角 ＋ 打开桌面弹窗添加日程；
+- **日程 `schedule@local`**：月历 + 选中日期日程列表，以及「待办 / 进行中 / 已完成」看板（只显示今天前后 3 天）；支持周期任务（每天 / 每周 / 每月 / 每年，只显示下一次）；右上角 ＋ 打开桌面弹窗添加日程；
 - **日程后端**：Python 本地服务监听 `127.0.0.1:8771`，数据存本机 MySQL；允许时间重叠，不做互斥锁；
-- **日程网页**：配置网页新增「日程」标签，可添加、勾选、改状态、删除，也是日历 / 看板两种视图；支持「全天」；配置网页由 systemd 用户服务自启动后可随时访问；
+- **日程网页**：配置网页新增「日程」标签，可添加、勾选、改状态、删除，也是日历 / 看板两种视图；支持「全天」和周期任务；配置网页由 systemd 用户服务自启动后可随时访问；
 - **每天 8 点今日待办**：`desktop-daily-todo.timer` 直接读取日程 API 并用企业微信 webhook 推送今天的未完成项，不经过 DSH 会话或模型；
 - **剪贴板监视（桌面）**：复制内容里出现日期（至少到日）时，自动弹出已预填的添加日程对话框；时 / 分可以空，只有日期时会保存为全天；
 - **小标签页**：桌面布局、天气、快捷访问、日程四个功能分成顶部标签，快捷访问内部再分网址 / 文件 / 应用；
@@ -92,7 +92,7 @@ cp schedule_config.example.json ~/.config/desktop-schedule/config.json
 ### 日程后端（MySQL + systemd 自启动）
 
 日程后端由 `schedule_server.py` 提供，监听 `127.0.0.1:8771`；它不提供网页（网页在配置服务里），
-只提供 JSON API。数据库是本机 MySQL 的 `desktop_schedule` 库，启动时自动建 `schedules` 表。
+只提供 JSON API。数据库是本机 MySQL 的 `desktop_schedule` 库，启动时自动建 `schedules` 表和独立的 `recurring_tasks` 表。
 
 1. 本机 MySQL 的 root 默认是 `auth_socket`，用 `sudo mysql` 创建专用库和账号：
 
@@ -198,6 +198,7 @@ curl --noproxy '*' http://127.0.0.1:8771/api/health
 - 网页看板：「待办 / 进行中 / 已完成」三列；只显示今天前后 3 天（含今天，按开始/结束日期判断）的日程，避免累积旧任务；复选框可勾选完成（取消勾选回到待办），每张卡片还有「开始 / 退回待办 / 重新打开」按钮；
 - 桌面 `schedule@local` 挂件也有同样的月历 / 看板双视图；看板同样只显示今天前后 3 天的日程，右上角 **＋** 打开 Shell 弹窗，直接填标题、开始、结束、备注并添加；
 - 桌面编辑：点击日程行里的时间 / 标题，或看板卡片的标题，打开「编辑日程」弹窗；标题、开始、结束、备注预填，保存后走 PATCH，状态不变；日程行和看板卡片右侧有 `×` 删除按钮，点击后弹出确认框再删除；
+- **周期任务**：表单里选择「重复」频率（每天 / 每周 / 每月 / 每年）和「周期结束日期」；周期任务按日期、全天计算，不保存时分。规则单独存 `recurring_tasks` 表，`start_date` / `end_date` 是起止日期。只显示下一次实例，过去的那一次无论是否完成都不再返回；下一次从今天或之后算起，当前这次标记完成后，下一次自动回到待办。列表里周期任务带 `↻` 标记；
 - **复制监视**：扩展每秒读取一次系统剪贴板文本；发现日期后弹出「检测到日期，是否添加日程？」的预填弹窗。参考微信手机版常见中文表达，覆盖：
   - 数字：`2026-12-18`、`2026/12/18`、`2026.12.18`、`12.19`、`12/19`、`19.12.2026`、`20261219`；
   - 中文：`2026年12月18日`、`十二月十九日`、`二〇二六年十二月十九日`、`12月19号`；
@@ -377,10 +378,10 @@ desktop-widget/
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/api/health` | 数据库可用性 |
-| GET | `/api/schedules?from=&to=&status=` | 列表，按 `start_at` 排序；`from` / `to` 支持日期或本地时间，`status` 为 `todo` / `doing` / `done` |
-| POST | `/api/schedules` | `{title, start_at, end_at?, notes?, status?, all_day?}`，添加日程；`start_at` 只给日期时自动 `all_day=true` |
-| PATCH | `/api/schedules/<id>` | 修改任意字段；勾选完成就是 `{status:"done"}`；`start_at` 改为纯日期也会自动全天 |
-| DELETE | `/api/schedules/<id>` | 删除 |
+| GET | `/api/schedules?from=&to=&status=` | 列表，按 `start_at` 排序；普通日程 `id` 是数字，周期任务下一次是 `r:<规则id>`；`from` / `to` 支持日期或本地时间，`status` 为 `todo` / `doing` / `done` |
+| POST | `/api/schedules` | `{title, start_at, end_at?, notes?, status?, all_day?}`，添加日程；`start_at` 只给日期时自动 `all_day=true`。周期任务再加 `{repeat_freq, repeat_until}`（`daily` / `weekly` / `monthly` / `yearly`，按日期全天） |
+| PATCH | `/api/schedules/<id>` | 修改任意字段；勾选完成就是 `{status:"done"}`；`start_at` 改为纯日期也会自动全天。`r:<规则id>` 同样可改周期规则 / 状态 |
+| DELETE | `/api/schedules/<id>` | 删除；`r:<规则id>` 删除整条周期任务 |
 
 时间按 `Asia/Shanghai` 本地时间处理；`start_at` / `end_at` 支持 `YYYY-MM-DD`、`YYYY-MM-DD HH:MM` 或 ISO 8601；
 `start_at` 没有时:分时自动记为 `all_day=true`。服务不做日程间的时间互斥检查；只校验标题非空、
@@ -431,6 +432,7 @@ journalctl --user -u desktop-schedule.service -f
 - 蒙版是位置 / 尺寸的近似可视化，不是实时桌面截图；实际字体和主题以 GNOME Shell 为准；
 - 日程后端依赖本机 MySQL 和用户 systemd 会话；数据库配置在 `~/.config/desktop-schedule/config.json`，不随仓库同步；
 - 日程没有时间互斥锁，允许任意重叠；看板只支持勾选和状态按钮，不支持拖动卡片；
+- 看板只显示前后 3 天，周期任务如果下一次在 3 天之外，看板暂时不显示，但日历会显示下一次；
 - 剪贴板监视只在扩展启用后新复制的文本上触发，启用时的旧剪贴板内容不提示；同一段文本内容不会反复提示；
   日期识别是启发式的，像 `12/18` 这种短格式可能误判，弹窗可直接「忽略」；
 - 天气文字滚动是固定速度的横向平移（2px / 30ms），到两端会短暂停顿并反向；不提供速度配置；

@@ -325,6 +325,13 @@
   .sched-buttons { display: inline-flex; gap: 8px; align-items: center; }
   .sched-allday { display: inline-flex; align-items: center; gap: 5px; color: var(--muted);
                   font-size: 12px; white-space: nowrap; }
+  .sched-repeat-row { display: flex; align-items: center; gap: 16px; margin-top: 8px;
+                      color: var(--muted); font-size: 12px; flex-wrap: wrap; }
+  .sched-repeat-row label { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .sched-repeat-row select, .sched-repeat-row input { padding: 7px 9px; border-radius: 8px;
+    border: 1px solid var(--line); background: var(--panel-2); color: var(--fg); font: inherit;
+    color-scheme: dark; min-width: 0; }
+  .sched-repeat-row select:focus, .sched-repeat-row input:focus { border-color: var(--line-strong); }
   .sched-allday input { padding: 0; width: auto; min-width: 0; border: 0; background: transparent;
                         accent-color: var(--accent); color-scheme: dark; }
   .sched-subbar { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
@@ -377,6 +384,7 @@
   .sched-mini { padding: 3px 8px; border-radius: 7px; font-size: 11px; font-weight: 500;
                 border: 1px solid var(--line); background: transparent; color: var(--muted); }
   .sched-mini:hover { color: var(--fg); border-color: var(--line-strong); background: rgba(255, 180, 92, 0.08); }
+  .rec { color: var(--accent); font-size: 11px; }
   .sched-del { padding: 0 4px; border: 0; background: transparent; color: #9a7a60;
                font-size: 15px; line-height: 1; }
   .sched-del:hover { color: var(--accent-2); }
@@ -503,10 +511,24 @@
           <button id="schedCancelEdit" class="ghost" hidden>取消编辑</button>
         </span>
       </div>
+      <div class="sched-repeat-row">
+        <label>重复
+          <select id="schedRepeat">
+            <option value="none">不重复</option>
+            <option value="daily">每天</option>
+            <option value="weekly">每周</option>
+            <option value="monthly">每月</option>
+            <option value="yearly">每年</option>
+          </select>
+        </label>
+        <label>周期结束日期
+          <input id="schedRepeatUntil" type="date" disabled>
+        </label>
+      </div>
       <div class="status" id="schedStatus"></div>
       <div class="hint">
-        日程后端由系统自启动；这个网页本身仍只在 <code>start.sh</code> 启动配置服务后才可访问。
-        允许日程时间重叠，不做互斥检查。
+        日程和配置网页由 systemd 用户服务自启动。允许日程时间重叠，不做互斥检查。
+        周期任务按日期、全天计算；只显示下一次，过去后不再保留。
       </div>
     </div>
     <div class="card">
@@ -1036,6 +1058,7 @@ function schedAgendaItem(item) {
   return `<div class="sched-agenda-item${done ? " done" : ""}">` +
     `<input type="checkbox" data-sched-check="${item.id}" ${done ? "checked" : ""}>` +
     `<span class="t">${escHtml(schedTimeText(item))}</span>` +
+    `${item.recurring ? '<span class="rec" title="周期任务">↻</span>' : ""}` +
     `<span class="tt" title="${escHtml(item.title)}">${escHtml(item.title)}</span>` +
     `<button class="sched-mini" data-sched-edit="${item.id}">编辑</button>` +
     `<button class="sched-del" data-sched-delete="${item.id}" title="删除">×</button>` +
@@ -1053,7 +1076,7 @@ function schedCardHtml(item) {
   return `<div class="sched-card${done ? " done" : ""}">` +
     `<div class="sched-card-top">` +
       `<input type="checkbox" data-sched-check="${item.id}" ${done ? "checked" : ""}>` +
-      `<span class="sched-card-title">${escHtml(item.title)}</span>` +
+      `<span class="sched-card-title">${item.recurring ? '<span class="rec" title="周期任务">↻</span> ' : ""}${escHtml(item.title)}</span>` +
       `<button class="sched-del" data-sched-delete="${item.id}" title="删除">×</button>` +
     `</div>` +
     `<div class="sched-card-meta">${escHtml(schedMetaText(item))}</div>` +
@@ -1214,28 +1237,45 @@ function resetScheduleForm() {
   $("schedNotes").value = "";
   $("schedAllDay").checked = false;
   $("schedEnd").disabled = false;
+  $("schedRepeat").disabled = false;
+  $("schedRepeat").value = "none";
+  $("schedRepeatUntil").value = "";
+  $("schedRepeatUntil").disabled = true;
   $("schedAdd").textContent = "添加";
   $("schedCancelEdit").hidden = true;
   schedInitForm();
 }
 function startEditSchedule(id) {
-  const item = (scheduleItems || []).find((it) => Number(it.id) === Number(id));
+  const item = (scheduleItems || []).find((it) => String(it.id) === String(id));
   if (!item)
     return;
-  schedEditingId = Number(item.id);
-  $("schedFormTitle").textContent = "编辑日程";
+  schedEditingId = item.id;
+  $("schedFormTitle").textContent = item.recurring ? "编辑周期任务" : "编辑日程";
   $("schedTitle").value = item.title || "";
   const start = String(item.start_at || "").replace("T", " ");
-  if (item.all_day) {
-    $("schedStart").value = start.slice(0, 10) + "T00:00";
-    $("schedEnd").value = item.end_at ? String(item.end_at).replace("T", " ").slice(0, 16).replace(" ", "T") : "";
+  if (item.recurring) {
+    $("schedStart").value = String(item.repeat_start || "").slice(0, 10) + "T00:00";
+    $("schedEnd").value = "";
+    $("schedRepeat").value = item.repeat_freq || "none";
+    $("schedRepeatUntil").value = item.repeat_until || "";
+    $("schedRepeat").disabled = false;
+    $("schedRepeatUntil").disabled = false;
   } else {
-    $("schedStart").value = start.slice(0, 16).replace(" ", "T");
-    $("schedEnd").value = item.end_at ? String(item.end_at).replace("T", " ").slice(0, 16).replace(" ", "T") : "";
+    if (item.all_day) {
+      $("schedStart").value = start.slice(0, 10) + "T00:00";
+      $("schedEnd").value = item.end_at ? String(item.end_at).replace("T", " ").slice(0, 16).replace(" ", "T") : "";
+    } else {
+      $("schedStart").value = start.slice(0, 16).replace(" ", "T");
+      $("schedEnd").value = item.end_at ? String(item.end_at).replace("T", " ").slice(0, 16).replace(" ", "T") : "";
+    }
+    $("schedRepeat").value = "none";
+    $("schedRepeatUntil").value = "";
+    $("schedRepeat").disabled = true;
+    $("schedRepeatUntil").disabled = true;
   }
   $("schedNotes").value = item.notes || "";
-  $("schedAllDay").checked = !!item.all_day;
-  $("schedEnd").disabled = !!item.all_day;
+  $("schedAllDay").checked = item.recurring ? true : !!item.all_day;
+  $("schedEnd").disabled = item.recurring ? true : !!item.all_day;
   $("schedAdd").textContent = "保存修改";
   $("schedCancelEdit").hidden = false;
   setSchedStatus("正在编辑，可直接修改后保存", "");
@@ -1248,24 +1288,62 @@ async function addScheduleFromWeb() {
   const end = $("schedEnd").value;
   const notes = $("schedNotes").value.trim();
   const allDay = $("schedAllDay").checked;
+  const repeat = $("schedRepeat").value;
+  const repeatUntil = $("schedRepeatUntil").value;
   if (!title) { setSchedStatus("先填标题", "bad"); return; }
   if (!start) { setSchedStatus("先选开始时间", "bad"); return; }
   const editingId = schedEditingId;
+  const editingItem = editingId
+    ? (scheduleItems || []).find((it) => String(it.id) === String(editingId))
+    : null;
+  if (repeat !== "none") {
+    if (editingItem && !editingItem.recurring) {
+      setSchedStatus("已有日程不能改成周期任务，请新建一个周期任务", "bad");
+      return;
+    }
+    if (!repeatUntil) {
+      setSchedStatus("周期任务要选结束日期", "bad");
+      return;
+    }
+    if (repeatUntil < start.slice(0, 10)) {
+      setSchedStatus("周期结束日期不能早于开始日期", "bad");
+      return;
+    }
+  } else if (editingItem && editingItem.recurring) {
+    setSchedStatus("周期任务不能改成不重复；请删除后新建", "bad");
+    return;
+  }
   const button = $("schedAdd");
   button.disabled = true;
   setSchedStatus(editingId ? "保存中…" : "添加中…");
   try {
-    const body = {
-      title,
-      start_at: allDay ? start.slice(0, 10) : start,
-      end_at: allDay ? null : (end || null),
-      notes,
-    };
-    if (editingId)
-      await schedApi("PATCH", `/api/schedules/${editingId}`, body);
-    else
-      await schedApi("POST", "/api/schedules", body);
-    const startDate = allDay ? new Date(start.slice(0, 10) + "T00:00:00") : new Date(start);
+    const body = repeat !== "none"
+      ? {
+          title,
+          notes,
+          start_at: start.slice(0, 10),
+          end_at: null,
+          all_day: true,
+          repeat_freq: repeat,
+          repeat_until: repeatUntil,
+        }
+      : {
+          title,
+          start_at: allDay ? start.slice(0, 10) : start,
+          end_at: allDay ? null : (end || null),
+          notes,
+        };
+    const data = editingId
+      ? await schedApi("PATCH", `/api/schedules/${editingId}`, body)
+      : await schedApi("POST", "/api/schedules", body);
+    const returned = data.schedule && data.schedule.start_at
+      ? new Date(String(data.schedule.start_at).replace(" ", "T"))
+      : null;
+    const startDate = returned && !Number.isNaN(returned.getTime())
+      ? returned
+      : (repeat !== "none"
+          ? new Date(start.slice(0, 10) + "T00:00:00")
+          : (allDay ? new Date(start.slice(0, 10) + "T00:00:00") : new Date(start)));
     if (!Number.isNaN(startDate.getTime())) {
       scheduleSelectedDate = schedDateKey(startDate);
       scheduleMonth = schedMonthOf(startDate);
@@ -1328,17 +1406,17 @@ function schedBindEvents() {
     }
     const edit = ev.target.closest("[data-sched-edit]");
     if (edit) {
-      startEditSchedule(Number(edit.dataset.schedEdit));
+      startEditSchedule(edit.dataset.schedEdit);
       return;
     }
     const move = ev.target.closest("[data-sched-move]");
     if (move) {
-      await setScheduleStatus(Number(move.dataset.schedMove), move.dataset.status);
+      await setScheduleStatus(move.dataset.schedMove, move.dataset.status);
       return;
     }
     const del = ev.target.closest("[data-sched-delete]");
     if (del) {
-      const id = Number(del.dataset.schedDelete);
+      const id = del.dataset.schedDelete;
       if (!window.confirm("删除这个日程？"))
         return;
       try {
@@ -1354,7 +1432,7 @@ function schedBindEvents() {
     const cb = ev.target.closest("[data-sched-check]");
     if (!cb)
       return;
-    setScheduleStatus(Number(cb.dataset.schedCheck), cb.checked ? "done" : "todo");
+    setScheduleStatus(cb.dataset.schedCheck, cb.checked ? "done" : "todo");
   });
 }
 const schedTabs = document.querySelectorAll("#navSchedule [data-sched-view]");
@@ -1371,6 +1449,14 @@ $("schedCancelEdit").addEventListener("click", () => {
 });
 $("schedAllDay").addEventListener("change", () => {
   $("schedEnd").disabled = $("schedAllDay").checked;
+});
+$("schedRepeat").addEventListener("change", () => {
+  const repeat = $("schedRepeat").value;
+  $("schedRepeatUntil").disabled = repeat === "none";
+  if (repeat !== "none") {
+    $("schedAllDay").checked = true;
+    $("schedEnd").disabled = true;
+  }
 });
 schedBindEvents();
 schedInitForm();

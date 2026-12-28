@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 """desktop-widget —— 本地日程后端（MySQL）。
 
-只监听 127.0.0.1，提供 JSON API 给桌面挂件和手动启动的配置网页使用。
-本服务由 systemd --user 自启动；配置网页 app.py 仍然是手动启动。
+只监听 127.0.0.1，提供 JSON API 给桌面挂件和配置网页使用。
+本服务和配置网页都由 systemd --user 自启动。
 
 API（全部返回 JSON）：
   GET    /api/health
   GET    /api/schedules[?from=YYYY-MM-DD&to=YYYY-MM-DD&status=todo|doing|done]
   POST   /api/schedules              {title, start_at, end_at?, notes?, status?, all_day?}
+                                     周期任务带 repeat_freq / repeat_until（只按日期，全天）
   PATCH  /api/schedules/<id>         {任意可修改字段}
   DELETE /api/schedules/<id>
+  # 周期任务下一次实例使用虚拟 id：r:<规则 id>，与普通日程一起返回
+  # 同一虚拟 id 也可 PATCH 标题/状态/重复规则，或 DELETE 整条周期任务
 
 时间按本机 Asia/Shanghai 本地时间处理；start_at 只有日期时自动记为全天；
 不检查也不阻止日程时间重叠。
@@ -17,6 +20,7 @@ API（全部返回 JSON）：
 
 from __future__ import annotations
 
+import calendar
 import json
 import os
 import re
@@ -42,6 +46,7 @@ CONFIG_PATH = os.environ.get(
 LOCAL_TZ = ZoneInfo("Asia/Shanghai")
 MAX_BODY = 1024 * 1024
 VALID_STATUS = {"todo", "doing", "done"}
+VALID_FREQ = {"daily", "weekly", "monthly", "yearly"}
 
 
 def load_config() -> dict:
@@ -85,6 +90,24 @@ CREATE TABLE IF NOT EXISTS schedules (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
 """
 
+RECURRING_SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS recurring_tasks (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    title VARCHAR(255) NOT NULL,
+    notes TEXT NULL,
+    start_date DATE NOT NULL,
+    end_date DATE NOT NULL,
+    frequency ENUM('daily','weekly','monthly','yearly') NOT NULL,
+    status ENUM('todo','doing','done') NOT NULL DEFAULT 'todo',
+    occurrence_date DATE NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_recurring_range (start_date, end_date)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+"""
+
 
 def connect():
     return pymysql.connect(**DB_KW)
@@ -95,6 +118,7 @@ def ensure_schema() -> None:
     try:
         with conn.cursor() as cur:
             cur.execute(SCHEMA_SQL)
+            cur.execute(RECURRING_SCHEMA_SQL)
             # 旧库迁移：all_day 是后加的；已有数据默认 false。
             cur.execute("SHOW COLUMNS FROM schedules LIKE 'all_day'")
             if cur.fetchone() is None:
@@ -139,6 +163,80 @@ def fmt_dt(dt: datetime | None) -> str | None:
     return dt.isoformat(timespec="seconds")
 
 
+def today_local() -> date:
+    return datetime.now(LOCAL_TZ).date()
+
+
+def validate_frequency(value) -> str:
+    frequency = str(value or "").strip().lower()
+    if frequency not in VALID_FREQ:
+        raise ValueError("频率只能是 daily / weekly / monthly / yearly")
+    return frequency
+
+
+def parse_day(value, field: str) -> date:
+    return parse_local(value, field).date()
+
+
+def add_months(day: date, months: int) -> date:
+    total = day.year * 12 + (day.month - 1) + months
+    year, month = divmod(total, 12)
+    month += 1
+    last = calendar.monthrange(year, month)[1]
+    return date(year, month, min(day.day, last))
+
+
+def next_occurrence(start_date: date, end_date: date, frequency: str, today: date) -> date | None:
+    """返回 >= today 的下一次日期；超过结束日期返回 None。"""
+    if start_date > end_date:
+        return None
+    if frequency in ("daily", "weekly"):
+        step = 1 if frequency == "daily" else 7
+        if start_date >= today:
+            candidate = start_date
+        else:
+            days = (today - start_date).days
+            n = (days + step - 1) // step
+            candidate = start_date + timedelta(days=n * step)
+    else:
+        months = 1 if frequency == "monthly" else 12
+        if start_date >= today:
+            candidate = start_date
+        else:
+            approx = (today.year - start_date.year) * 12 + (today.month - start_date.month)
+            periods = approx // months
+            if periods < 0:
+                periods = 0
+            while True:
+                candidate = add_months(start_date, periods * months)
+                if candidate >= today:
+                    break
+                periods += 1
+    if candidate > end_date:
+        return None
+    return candidate
+
+
+def recurring_json(row: dict, occurrence_date: date) -> dict:
+    return {
+        "id": f"r:{int(row['id'])}",
+        "title": row["title"],
+        "notes": row.get("notes") or "",
+        "start_at": f"{occurrence_date.isoformat()}T00:00:00",
+        "end_at": None,
+        "status": row["status"],
+        "all_day": True,
+        "created_at": fmt_dt(row.get("created_at")),
+        "updated_at": fmt_dt(row.get("updated_at")),
+        "recurring": True,
+        "rule_id": int(row["id"]),
+        "repeat_freq": row["frequency"],
+        "repeat_start": row["start_date"].isoformat(),
+        "repeat_until": row["end_date"].isoformat(),
+        "occurrence_date": occurrence_date.isoformat(),
+    }
+
+
 def schedule_json(row: dict) -> dict:
     return {
         "id": int(row["id"]),
@@ -176,6 +274,52 @@ def check_range(start: datetime, end: datetime | None) -> None:
         raise ValueError("结束时间不能早于开始时间")
 
 
+def advance_recurring_row(cur, row: dict, today: date) -> dict | None:
+    next_date = next_occurrence(row["start_date"], row["end_date"], row["frequency"], today)
+    if next_date is None:
+        return None
+    if row["occurrence_date"] != next_date:
+        # 这一次已经过去：推进到下一次，并清掉上一次的完成状态。
+        cur.execute(
+            "UPDATE recurring_tasks SET occurrence_date=%s, status='todo' WHERE id=%s",
+            (next_date, row["id"]),
+        )
+        row = dict(row)
+        row["occurrence_date"] = next_date
+        row["status"] = "todo"
+    return recurring_json(row, next_date)
+
+
+def refresh_recurring() -> list[dict]:
+    today = today_local()
+    conn = connect()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM recurring_tasks ORDER BY start_date, id")
+            items = []
+            for row in cur.fetchall():
+                item = advance_recurring_row(cur, row, today)
+                if item is not None:
+                    items.append(item)
+            return items
+    finally:
+        conn.close()
+
+
+def get_recurring(rid: int) -> dict | None:
+    today = today_local()
+    conn = connect()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM recurring_tasks WHERE id=%s", (rid,))
+            row = cur.fetchone()
+            if row is None:
+                return None
+            return advance_recurring_row(cur, row, today)
+    finally:
+        conn.close()
+
+
 def query_schedules(qs: dict) -> list[dict]:
     where = []
     args = []
@@ -187,23 +331,25 @@ def query_schedules(qs: dict) -> list[dict]:
     to_text = first("to")
     status = first("status")
 
-    if from_text:
-        from_dt = parse_local(from_text, "from")
-        where.append("start_at >= %s")
-        args.append(from_dt)
-
+    from_dt = parse_local(from_text, "from") if from_text else None
+    to_bound = None
+    to_exclusive = False
     if to_text:
         # 只给日期时把 to 当作「包含这一天」；给完整时间时用 <=。
         date_only = len(to_text) == 10 and to_text[4] == "-" and to_text[7] == "-"
         if date_only:
             to_day = date.fromisoformat(to_text)
-            where.append("start_at < %s")
-            args.append(datetime.combine(to_day + timedelta(days=1), time.min))
+            to_bound = datetime.combine(to_day + timedelta(days=1), time.min)
+            to_exclusive = True
         else:
-            to_dt = parse_local(to_text, "to")
-            where.append("start_at <= %s")
-            args.append(to_dt)
+            to_bound = parse_local(to_text, "to")
 
+    if from_dt is not None:
+        where.append("start_at >= %s")
+        args.append(from_dt)
+    if to_bound is not None:
+        where.append("start_at < %s" if to_exclusive else "start_at <= %s")
+        args.append(to_bound)
     if status:
         if status not in VALID_STATUS:
             raise ValueError("status 只能是 todo / doing / done")
@@ -219,9 +365,26 @@ def query_schedules(qs: dict) -> list[dict]:
     try:
         with conn.cursor() as cur:
             cur.execute(sql, args)
-            return [schedule_json(row) for row in cur.fetchall()]
+            items = [schedule_json(row) for row in cur.fetchall()]
     finally:
         conn.close()
+
+    # 周期任务只返回下一次；用它自己的规则过滤 from / to / status。
+    for item in refresh_recurring():
+        item_dt = parse_local(item["start_at"], "start_at")
+        if from_dt is not None and item_dt < from_dt:
+            continue
+        if to_bound is not None:
+            if to_exclusive and item_dt >= to_bound:
+                continue
+            if not to_exclusive and item_dt > to_bound:
+                continue
+        if status and item["status"] != status:
+            continue
+        items.append(item)
+
+    items.sort(key=lambda item: (item["start_at"] or "", str(item["id"])))
+    return items
 
 
 def get_schedule(sid: int) -> dict | None:
@@ -235,9 +398,46 @@ def get_schedule(sid: int) -> dict | None:
         conn.close()
 
 
+def create_recurring(payload: dict) -> dict:
+    if not isinstance(payload, dict):
+        raise ValueError("请求体必须是对象")
+    title = validate_title(payload.get("title"))
+    notes = validate_notes(payload.get("notes"))
+    start_text = payload.get("repeat_start") or payload.get("start_at")
+    start_date = parse_day(start_text, "开始日期")
+    end_text = payload.get("repeat_until")
+    if not end_text:
+        raise ValueError("周期任务需要填写结束日期 repeat_until")
+    end_date = parse_day(end_text, "重复结束日期")
+    frequency = validate_frequency(payload.get("repeat_freq"))
+    if end_date < start_date:
+        raise ValueError("结束日期不能早于开始日期")
+    next_date = next_occurrence(start_date, end_date, frequency, today_local())
+    if next_date is None:
+        raise ValueError("这个周期范围内没有下一次任务")
+
+    conn = connect()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO recurring_tasks "
+                "(title, notes, start_date, end_date, frequency, status, occurrence_date) "
+                "VALUES (%s, %s, %s, %s, %s, 'todo', %s)",
+                (title, notes, start_date, end_date, frequency, next_date),
+            )
+            rid = int(cur.lastrowid)
+            cur.execute("SELECT * FROM recurring_tasks WHERE id=%s", (rid,))
+            return recurring_json(cur.fetchone(), next_date)
+    finally:
+        conn.close()
+
+
 def create_schedule(payload: dict) -> dict:
     if not isinstance(payload, dict):
         raise ValueError("请求体必须是对象")
+    repeat = str(payload.get("repeat_freq") or "").strip().lower()
+    if repeat not in ("", "none"):
+        return create_recurring(payload)
     title = validate_title(payload.get("title"))
     start = parse_local(payload.get("start_at"), "start_at")
     end = parse_local(payload.get("end_at"), "end_at", allow_empty=True)
@@ -332,6 +532,80 @@ def update_schedule(sid: int, payload: dict) -> dict | None:
         conn.close()
 
 
+def update_recurring(rid: int, payload: dict) -> dict | None:
+    if not isinstance(payload, dict):
+        raise ValueError("请求体必须是对象")
+
+    conn = connect()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM recurring_tasks WHERE id=%s", (rid,))
+            row = cur.fetchone()
+            if row is None:
+                return None
+
+            title = row["title"]
+            notes = row["notes"] or ""
+            start_date = row["start_date"]
+            end_date = row["end_date"]
+            frequency = row["frequency"]
+            status = row["status"]
+
+            if "title" in payload:
+                title = validate_title(payload["title"])
+            if "notes" in payload:
+                notes = validate_notes(payload["notes"])
+            if "repeat_freq" in payload:
+                freq = str(payload.get("repeat_freq") or "").strip().lower()
+                if freq in ("", "none"):
+                    raise ValueError("周期任务不能改成不重复，请删除后新建")
+                frequency = validate_frequency(freq)
+            if "repeat_start" in payload:
+                start_date = parse_day(payload["repeat_start"], "开始日期")
+            elif "start_at" in payload:
+                start_date = parse_day(payload["start_at"], "开始日期")
+            if "repeat_until" in payload:
+                if not payload.get("repeat_until"):
+                    raise ValueError("周期任务需要填写结束日期 repeat_until")
+                end_date = parse_day(payload["repeat_until"], "重复结束日期")
+            if end_date < start_date:
+                raise ValueError("结束日期不能早于开始日期")
+
+            next_date = next_occurrence(start_date, end_date, frequency, today_local())
+            if next_date is None:
+                raise ValueError("这个周期范围内没有下一次任务")
+
+            # 日期推进时清掉上一次的 done/doing；显式带 status 的请求再覆盖它。
+            if row["occurrence_date"] != next_date:
+                status = "todo"
+            if "status" in payload:
+                requested = str(payload.get("status") or "")
+                if requested not in VALID_STATUS:
+                    raise ValueError("status 只能是 todo / doing / done")
+                status = requested
+
+            cur.execute(
+                "UPDATE recurring_tasks "
+                "SET title=%s, notes=%s, start_date=%s, end_date=%s, frequency=%s, "
+                "status=%s, occurrence_date=%s WHERE id=%s",
+                (title, notes, start_date, end_date, frequency, status, next_date, rid),
+            )
+            cur.execute("SELECT * FROM recurring_tasks WHERE id=%s", (rid,))
+            return recurring_json(cur.fetchone(), next_date)
+    finally:
+        conn.close()
+
+
+def delete_recurring(rid: int) -> bool:
+    conn = connect()
+    try:
+        with conn.cursor() as cur:
+            rowcount = cur.execute("DELETE FROM recurring_tasks WHERE id=%s", (rid,))
+            return rowcount > 0
+    finally:
+        conn.close()
+
+
 def delete_schedule(sid: int) -> bool:
     conn = connect()
     try:
@@ -340,6 +614,18 @@ def delete_schedule(sid: int) -> bool:
             return rowcount > 0
     finally:
         conn.close()
+
+
+def parse_schedule_ref(raw: str) -> tuple[str, int]:
+    if raw.startswith("r:"):
+        try:
+            return "recurring", int(raw[2:])
+        except ValueError:
+            raise ValueError("周期任务 id 不合法") from None
+    try:
+        return "schedule", int(raw)
+    except ValueError:
+        raise ValueError("日程 id 不合法") from None
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -455,11 +741,8 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if len(parts) == 3 and parts[:2] == ["api", "schedules"]:
-            try:
-                sid = int(parts[2])
-            except ValueError:
-                raise ValueError("日程 id 不合法") from None
-            row = get_schedule(sid)
+            kind, ref_id = parse_schedule_ref(parts[2])
+            row = get_recurring(ref_id) if kind == "recurring" else get_schedule(ref_id)
             if row is None:
                 self._send_json(404, {"ok": False, "error": "日程不存在"})
             else:
@@ -481,11 +764,10 @@ class Handler(BaseHTTPRequestHandler):
         if len(parts) != 3 or parts[:2] != ["api", "schedules"]:
             self._send_json(404, {"ok": False, "error": "not found"})
             return
-        try:
-            sid = int(parts[2])
-        except ValueError:
-            raise ValueError("日程 id 不合法") from None
-        row = update_schedule(sid, self._read_json())
+        kind, ref_id = parse_schedule_ref(parts[2])
+        payload = self._read_json()
+        row = (update_recurring(ref_id, payload) if kind == "recurring"
+               else update_schedule(ref_id, payload))
         if row is None:
             self._send_json(404, {"ok": False, "error": "日程不存在"})
         else:
@@ -496,11 +778,10 @@ class Handler(BaseHTTPRequestHandler):
         if len(parts) != 3 or parts[:2] != ["api", "schedules"]:
             self._send_json(404, {"ok": False, "error": "not found"})
             return
-        try:
-            sid = int(parts[2])
-        except ValueError:
-            raise ValueError("日程 id 不合法") from None
-        if delete_schedule(sid):
+        kind, ref_id = parse_schedule_ref(parts[2])
+        deleted = (delete_recurring(ref_id) if kind == "recurring"
+                   else delete_schedule(ref_id))
+        if deleted:
             self._send_json(200, {"ok": True})
         else:
             self._send_json(404, {"ok": False, "error": "日程不存在"})

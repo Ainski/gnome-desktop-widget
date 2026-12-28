@@ -75,6 +75,24 @@ function parseLocal(text) {
     const d = new Date(value);
     return Number.isNaN(d.getTime()) ? null : d;
 }
+function parseRepeatFrequency(text) {
+    const value = String(text ?? '').trim().toLowerCase();
+    const map = {
+        '': 'none',
+        'none': 'none',
+        '不重复': 'none',
+        'daily': 'daily',
+        '每天': 'daily',
+        'weekly': 'weekly',
+        '每周': 'weekly',
+        'monthly': 'monthly',
+        '每月': 'monthly',
+        'yearly': 'yearly',
+        '每年': 'yearly',
+    };
+    return map[value] ?? null;
+}
+
 function timeText(item) {
     if (item.all_day)
         return '全天';
@@ -778,7 +796,7 @@ export default class ScheduleExtension extends Extension {
             style_class: 'sc-agenda-edit-box',
         });
         editBox.add_child(new St.Label({
-            text: timeText(item),
+            text: timeText(item) + (item.recurring ? ' ↻' : ''),
             style_class: 'sc-agenda-time',
             style: `color: ${accent};`,
         }));
@@ -919,7 +937,7 @@ export default class ScheduleExtension extends Extension {
         card.add_child(top);
 
         card.add_child(new St.Label({
-            text: metaText(item),
+            text: (item.recurring ? '↻ ' : '') + metaText(item),
             style_class: 'sc-card-meta',
             style: `color: ${COLORS.textMuted};`,
         }));
@@ -1074,13 +1092,15 @@ export default class ScheduleExtension extends Extension {
         const defaultStart = this._defaultStart();
         const defaultEnd = new Date(defaultStart.getTime() + 3600 * 1000);
         const startText = editing
-            ? storedStart(editing)
+            ? (editing.recurring ? editing.repeat_start : storedStart(editing))
             : (preset?.start ?? formatDateTime(defaultStart));
         const endText = editing
-            ? (editing.end_at ? storedDateTime(editing.end_at) : '')
+            ? (editing.recurring ? '' : (editing.end_at ? storedDateTime(editing.end_at) : ''))
             : (preset ? (preset.end ?? '') : formatDateTime(defaultEnd));
         const titleText = editing ? editing.title : (preset?.title ?? '');
         const notesText = editing ? (editing.notes ?? '') : (preset?.notes ?? '');
+        const repeatText = editing?.recurring ? (editing.repeat_freq ?? '') : '';
+        const repeatUntilText = editing?.recurring ? (editing.repeat_until ?? '') : '';
 
         const dialog = new ModalDialog({
             styleClass: 'sc-dialog',
@@ -1096,7 +1116,7 @@ export default class ScheduleExtension extends Extension {
             width: 360,
         });
         content.add_child(new St.Label({
-            text: editing ? '编辑日程' : (prompt ? '检测到日期，是否添加日程？' : '添加日程'),
+            text: editing ? (editing.recurring ? '编辑周期任务' : '编辑日程') : (prompt ? '检测到日期，是否添加日程？' : '添加日程'),
             style_class: 'sc-dialog-title',
         }));
         if (prompt) {
@@ -1126,10 +1146,22 @@ export default class ScheduleExtension extends Extension {
             text: notesText,
             x_expand: true,
         });
+        const repeatEntry = new St.Entry({
+            hint_text: '重复：每天 / 每周 / 每月 / 每年（留空不重复）',
+            text: repeatText,
+            x_expand: true,
+        });
+        const repeatUntilEntry = new St.Entry({
+            hint_text: '周期结束日期（YYYY-MM-DD）',
+            text: repeatUntilText,
+            x_expand: true,
+        });
         content.add_child(titleEntry);
         content.add_child(startEntry);
         content.add_child(endEntry);
         content.add_child(notesEntry);
+        content.add_child(repeatEntry);
+        content.add_child(repeatUntilEntry);
 
         const errorLabel = new St.Label({
             text: '',
@@ -1143,6 +1175,8 @@ export default class ScheduleExtension extends Extension {
             start: startEntry,
             end: endEntry,
             notes: notesEntry,
+            repeat: repeatEntry,
+            repeatUntil: repeatUntilEntry,
         };
         this._dialogError = errorLabel;
 
@@ -1195,6 +1229,8 @@ export default class ScheduleExtension extends Extension {
         const startText = entries.start.get_text().trim();
         const endText = entries.end.get_text().trim();
         const notes = entries.notes.get_text().trim();
+        const repeat = parseRepeatFrequency(entries.repeat.get_text());
+        const repeatUntilText = entries.repeatUntil.get_text().trim();
         const fail = (text) => {
             if (this._dialogError)
                 this._dialogError.set_text(text);
@@ -1213,7 +1249,35 @@ export default class ScheduleExtension extends Extension {
             fail('开始时间格式应为 YYYY-MM-DD 或 YYYY-MM-DD HH:MM');
             return;
         }
-        if (endText) {
+        if (repeat === null) {
+            fail('频率只能是每天 / 每周 / 每月 / 每年，或留空不重复');
+            return;
+        }
+        const editingItem = editingId
+            ? this._items.find((it) => String(it.id) === String(editingId))
+            : null;
+        if (repeat !== 'none') {
+            if (editingItem && !editingItem.recurring) {
+                fail('已有日程不能改成周期任务，请新建一个周期任务');
+                return;
+            }
+            if (!repeatUntilText) {
+                fail('周期任务需要填写结束日期');
+                return;
+            }
+            const repeatUntil = parseLocal(repeatUntilText);
+            if (!repeatUntil) {
+                fail('周期结束日期格式应为 YYYY-MM-DD');
+                return;
+            }
+            if (dateKey(repeatUntil) < dateKey(startDate)) {
+                fail('周期结束日期不能早于开始日期');
+                return;
+            }
+        } else if (editingItem?.recurring) {
+            fail('周期任务不能改成不重复，请删除后新建');
+            return;
+        } else if (endText) {
             const endDate = parseLocal(endText);
             if (!endDate) {
                 fail('结束时间格式应为 YYYY-MM-DD 或 YYYY-MM-DD HH:MM');
@@ -1229,22 +1293,35 @@ export default class ScheduleExtension extends Extension {
         this._dialogAddButton?.set_reactive(false);
         fail(editingId ? '保存中…' : '添加中…');
         try {
-            const body = {
-                title,
-                start_at: startText,
-                end_at: endText || null,
-                notes,
-            };
+            const body = repeat !== 'none'
+                ? {
+                    title,
+                    start_at: dateKey(startDate),
+                    end_at: null,
+                    notes,
+                    all_day: true,
+                    repeat_freq: repeat,
+                    repeat_until: dateKey(parseLocal(repeatUntilText)),
+                }
+                : {
+                    title,
+                    start_at: startText,
+                    end_at: endText || null,
+                    notes,
+                };
             const data = editingId
                 ? await this._api('PATCH', `/api/schedules/${editingId}`, body)
                 : await this._api('POST', '/api/schedules', body);
             if (data.schedule) {
-                this._items = this._items.filter((it) => it.id !== data.schedule.id);
+                this._items = this._items.filter((it) => String(it.id) !== String(data.schedule.id));
                 this._items.push(data.schedule);
                 this._sortItems();
             }
-            this._selectedDate = dateKey(startDate);
-            this._month = monthOf(startDate);
+            const chosen = data.schedule?.start_at
+                ? new Date(String(data.schedule.start_at).replace(' ', 'T'))
+                : startDate;
+            this._selectedDate = dateKey(chosen);
+            this._month = monthOf(chosen);
             if (this._dialog === dialog) {
                 this._dialog = null;
                 this._dialogEntries = null;
