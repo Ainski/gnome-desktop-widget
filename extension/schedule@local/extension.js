@@ -20,6 +20,7 @@ import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {ModalDialog} from 'resource:///org/gnome/shell/ui/modalDialog.js';
+import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import {applyPanelStyle, cssRgba} from './lib/shared/appearance.js';
@@ -45,6 +46,14 @@ const MIN_H = 360;
 const REFRESH_SECONDS = 30;
 const DAY_NAMES = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 const STATUS_LABELS = {todo: '待办', doing: '进行中', done: '已完成'};
+const REPEAT_OPTIONS = [
+    ['none', '不重复'],
+    ['daily', '每天'],
+    ['weekly', '每周'],
+    ['monthly', '每月'],
+    ['yearly', '每年'],
+];
+const REPEAT_LABELS = Object.fromEntries(REPEAT_OPTIONS);
 
 function pad2(n) {
     return String(n).padStart(2, '0');
@@ -75,24 +84,6 @@ function parseLocal(text) {
     const d = new Date(value);
     return Number.isNaN(d.getTime()) ? null : d;
 }
-function parseRepeatFrequency(text) {
-    const value = String(text ?? '').trim().toLowerCase();
-    const map = {
-        '': 'none',
-        'none': 'none',
-        '不重复': 'none',
-        'daily': 'daily',
-        '每天': 'daily',
-        'weekly': 'weekly',
-        '每周': 'weekly',
-        'monthly': 'monthly',
-        '每月': 'monthly',
-        'yearly': 'yearly',
-        '每年': 'yearly',
-    };
-    return map[value] ?? null;
-}
-
 function timeText(item) {
     if (item.all_day)
         return '全天';
@@ -165,6 +156,13 @@ export default class ScheduleExtension extends Extension {
         this._dialogError = null;
         this._dialogAddButton = null;
         this._dialogEditingId = null;
+        this._dialogRepeatValue = 'none';
+        this._dialogRepeatLabel = null;
+        this._dialogRepeatMenu = null;
+        this._dialogRepeatItems = null;
+        this._dialogPicker = null;
+        this._dialogPickerEntry = null;
+        this._dialogPickerMonth = null;
         this._clipboard = null;
         this._clipboardReady = false;
         this._clipboardBusy = false;
@@ -287,6 +285,16 @@ export default class ScheduleExtension extends Extension {
             this._deleteDialog = null;
             dialog.close();
         }
+        if (this._dialogRepeatMenu) {
+            this._dialogRepeatMenu.destroy();
+            this._dialogRepeatMenu = null;
+        }
+        this._dialogRepeatItems = null;
+        this._dialogRepeatLabel = null;
+        this._dialogRepeatValue = 'none';
+        this._dialogPicker = null;
+        this._dialogPickerEntry = null;
+        this._dialogPickerMonth = null;
         if (this._startupId) {
             Main.layoutManager.disconnect(this._startupId);
             this._startupId = 0;
@@ -1085,6 +1093,156 @@ export default class ScheduleExtension extends Extension {
             9, 0, 0, 0);
     }
 
+    _setDialogRepeat(value) {
+        if (!(value in REPEAT_LABELS))
+            value = 'none';
+        this._dialogRepeatValue = value;
+        if (this._dialogRepeatLabel)
+            this._dialogRepeatLabel.set_text(`重复：${REPEAT_LABELS[value]} ▾`);
+        if (this._dialogRepeatItems) {
+            for (const [key, item] of Object.entries(this._dialogRepeatItems)) {
+                item.setOrnament(key === value
+                    ? PopupMenu.Ornament.CHECK
+                    : PopupMenu.Ornament.NONE);
+            }
+        }
+    }
+
+    _dateRow(entry) {
+        const row = new St.BoxLayout({
+            x_expand: true,
+            style_class: 'sc-date-row',
+        });
+        row.add_child(entry);
+        const button = new St.Button({
+            style_class: 'sc-date-pick',
+            can_focus: true,
+        });
+        button.set_child(new St.Label({
+            text: '⚙',
+            style_class: 'sc-date-pick-label',
+        }));
+        button.connect('clicked', () => this._openDatePicker(entry));
+        row.add_child(button);
+        return row;
+    }
+
+    _openDatePicker(entry) {
+        if (!this._dialogPicker)
+            return;
+        if (this._dialogPickerEntry === entry && this._dialogPicker.visible) {
+            this._closeDatePicker();
+            return;
+        }
+        const parsed = parseLocal(entry.get_text().trim());
+        const seed = parsed ?? new Date();
+        this._dialogPickerEntry = entry;
+        this._dialogPickerMonth = new Date(seed.getFullYear(), seed.getMonth(), 1);
+        this._dialogPicker.show();
+        this._renderDatePicker();
+    }
+
+    _closeDatePicker() {
+        if (this._dialogPicker) {
+            this._dialogPicker.hide();
+            this._dialogPicker.destroy_all_children();
+        }
+        this._dialogPickerEntry = null;
+        this._dialogPickerMonth = null;
+    }
+
+    _shiftDatePicker(delta) {
+        if (!this._dialogPickerMonth)
+            return;
+        this._dialogPickerMonth = new Date(
+            this._dialogPickerMonth.getFullYear(),
+            this._dialogPickerMonth.getMonth() + delta, 1);
+        this._renderDatePicker();
+    }
+
+    _renderDatePicker() {
+        const box = this._dialogPicker;
+        const month = this._dialogPickerMonth;
+        if (!box || !month)
+            return;
+
+        box.destroy_all_children();
+        const y = month.getFullYear();
+        const m = month.getMonth();
+
+        const head = new St.BoxLayout({x_expand: true, style_class: 'sc-picker-head'});
+        const prev = new St.Button({style_class: 'sc-picker-nav', can_focus: true});
+        prev.set_child(new St.Label({text: '‹', style_class: 'sc-picker-nav-label'}));
+        prev.connect('clicked', () => this._shiftDatePicker(-1));
+        head.add_child(prev);
+
+        head.add_child(new St.Label({
+            text: `${y}年${m + 1}月`,
+            style_class: 'sc-picker-month',
+            x_expand: true,
+            x_align: Clutter.ActorAlign.CENTER,
+        }));
+
+        const next = new St.Button({style_class: 'sc-picker-nav', can_focus: true});
+        next.set_child(new St.Label({text: '›', style_class: 'sc-picker-nav-label'}));
+        next.connect('clicked', () => this._shiftDatePicker(1));
+        head.add_child(next);
+        box.add_child(head);
+
+        const weekdays = new St.BoxLayout({x_expand: true, style_class: 'sc-picker-weekdays'});
+        for (const name of ['一', '二', '三', '四', '五', '六', '日']) {
+            weekdays.add_child(new St.Label({
+                text: name,
+                style_class: 'sc-picker-weekday',
+                x_expand: true,
+                x_align: Clutter.ActorAlign.CENTER,
+            }));
+        }
+        box.add_child(weekdays);
+
+        const grid = new St.Widget({
+            layout_manager: new Clutter.GridLayout({
+                column_spacing: 2,
+                row_spacing: 2,
+                column_homogeneous: true,
+            }),
+            x_expand: true,
+            style_class: 'sc-picker-grid',
+        });
+
+        const selected = parseLocal(this._dialogPickerEntry?.get_text().trim() ?? '');
+        const selectedKey = selected ? dateKey(selected) : '';
+        const todayKey = dateKey(new Date());
+        const first = new Date(y, m, 1);
+        const offset = (first.getDay() + 6) % 7;
+
+        for (let i = 0; i < 42; i++) {
+            const d = new Date(y, m, 1 - offset + i);
+            const key = dateKey(d);
+            const active = key === selectedKey || key === todayKey;
+            const color = active
+                ? COLORS.accent
+                : (d.getMonth() === m ? COLORS.text : COLORS.textMuted);
+            const day = new St.Button({
+                style_class: 'sc-picker-day',
+                can_focus: true,
+            });
+            day.set_child(new St.Label({
+                text: String(d.getDate()),
+                style_class: 'sc-picker-day-label',
+                x_align: Clutter.ActorAlign.CENTER,
+                style: `color: ${color};`,
+            }));
+            day.connect('clicked', () => {
+                if (this._dialogPickerEntry)
+                    this._dialogPickerEntry.set_text(key);
+                this._closeDatePicker();
+            });
+            grid.layout_manager.attach(day, i % 7, Math.floor(i / 7), 1, 1);
+        }
+        box.add_child(grid);
+    }
+
     _openAddDialog(preset = null, prompt = false, editing = null) {
         if (this._dialog)
             return;
@@ -1146,22 +1304,63 @@ export default class ScheduleExtension extends Extension {
             text: notesText,
             x_expand: true,
         });
-        const repeatEntry = new St.Entry({
-            hint_text: '重复：每天 / 每周 / 每月 / 每年（留空不重复）',
-            text: repeatText,
+        const repeatButton = new St.Button({
             x_expand: true,
+            style_class: 'sc-repeat-button',
+            can_focus: true,
         });
+        const repeatLabel = new St.Label({
+            text: '重复：不重复 ▾',
+            style_class: 'sc-repeat-label',
+            x_expand: true,
+            x_align: Clutter.ActorAlign.START,
+        });
+        repeatButton.set_child(repeatLabel);
         const repeatUntilEntry = new St.Entry({
             hint_text: '周期结束日期（YYYY-MM-DD）',
             text: repeatUntilText,
             x_expand: true,
         });
+        const picker = new St.BoxLayout({
+            vertical: true,
+            style_class: 'sc-date-picker',
+            visible: false,
+        });
+        this._dialogPicker = picker;
+        this._dialogPickerEntry = null;
+        this._dialogPickerMonth = null;
+
+        const repeatMenu = new PopupMenu.PopupMenu(repeatButton, 0.5, St.Side.TOP);
+        Main.uiGroup.add_child(repeatMenu.actor);
+        repeatMenu.actor.hide();
+        this._dialogRepeatMenu = repeatMenu;
+        this._dialogRepeatLabel = repeatLabel;
+        this._dialogRepeatItems = {};
+        for (const [value, label] of REPEAT_OPTIONS) {
+            const item = new PopupMenu.PopupMenuItem(label);
+            item.connect('activate', () => {
+                this._setDialogRepeat(value);
+                repeatMenu.close();
+            });
+            repeatMenu.addMenuItem(item);
+            this._dialogRepeatItems[value] = item;
+        }
+        repeatButton.connect('clicked', () => {
+            if (repeatMenu.isOpen)
+                repeatMenu.close();
+            else
+                repeatMenu.open();
+        });
+        if (editing && !editing.recurring)
+            repeatButton.set_reactive(false);
+
         content.add_child(titleEntry);
-        content.add_child(startEntry);
-        content.add_child(endEntry);
+        content.add_child(this._dateRow(startEntry));
+        content.add_child(this._dateRow(endEntry));
         content.add_child(notesEntry);
-        content.add_child(repeatEntry);
-        content.add_child(repeatUntilEntry);
+        content.add_child(repeatButton);
+        content.add_child(this._dateRow(repeatUntilEntry));
+        content.add_child(picker);
 
         const errorLabel = new St.Label({
             text: '',
@@ -1175,10 +1374,10 @@ export default class ScheduleExtension extends Extension {
             start: startEntry,
             end: endEntry,
             notes: notesEntry,
-            repeat: repeatEntry,
             repeatUntil: repeatUntilEntry,
         };
         this._dialogError = errorLabel;
+        this._setDialogRepeat(repeatText || 'none');
 
         dialog.addButton({
             label: prompt ? '忽略' : '取消',
@@ -1193,6 +1392,16 @@ export default class ScheduleExtension extends Extension {
         });
         dialog.setInitialKeyFocus(titleEntry);
         dialog.connect('closed', () => {
+            if (this._dialogRepeatMenu) {
+                this._dialogRepeatMenu.destroy();
+                this._dialogRepeatMenu = null;
+            }
+            this._dialogRepeatItems = null;
+            this._dialogRepeatLabel = null;
+            this._dialogRepeatValue = 'none';
+            this._dialogPicker = null;
+            this._dialogPickerEntry = null;
+            this._dialogPickerMonth = null;
             if (this._dialog === dialog) {
                 this._dialog = null;
                 this._dialogEntries = null;
@@ -1203,6 +1412,16 @@ export default class ScheduleExtension extends Extension {
             }
         });
         if (!dialog.open()) {
+            if (this._dialogRepeatMenu) {
+                this._dialogRepeatMenu.destroy();
+                this._dialogRepeatMenu = null;
+            }
+            this._dialogRepeatItems = null;
+            this._dialogRepeatLabel = null;
+            this._dialogRepeatValue = 'none';
+            this._dialogPicker = null;
+            this._dialogPickerEntry = null;
+            this._dialogPickerMonth = null;
             this._dialog = null;
             this._dialogEntries = null;
             this._dialogError = null;
@@ -1229,7 +1448,7 @@ export default class ScheduleExtension extends Extension {
         const startText = entries.start.get_text().trim();
         const endText = entries.end.get_text().trim();
         const notes = entries.notes.get_text().trim();
-        const repeat = parseRepeatFrequency(entries.repeat.get_text());
+        const repeat = this._dialogRepeatValue;
         const repeatUntilText = entries.repeatUntil.get_text().trim();
         const fail = (text) => {
             if (this._dialogError)

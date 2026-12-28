@@ -84,3 +84,30 @@
 .sc-dialog-title { font-size: 13pt; font-weight: 700; }
 .sc-dialog-hint { font-size: 8.5pt; color: #b08e70; }
 .sc-dialog-error { font-size: 9pt; color: #ff8a7a; }
+.sc-repeat-button { padding: 6px 9px; border-radius: 8px;
+                     border: 1px solid rgba(255, 180, 92, 0.22);
+                     background-color: rgba(255, 180, 92, 0.06); }
+.sc-repeat-button:hover { background-color: rgba(255, 180, 92, 0.12); }
+.sc-repeat-label { font-size: 9.5pt; }
+.sc-date-row { spacing: 4px; }
+.sc-date-pick { padding: 3px 7px; border-radius: 6px;
+                border: 1px solid rgba(255, 180, 92, 0.18);
+                background-color: transparent; }
+.sc-date-pick:hover { background-color: rgba(255, 180, 92, 0.10); }
+.sc-date-pick-label { font-size: 11pt; }
+.sc-date-picker { spacing: 4px; padding: 6px; border-radius: 8px;
+                  border: 1px solid rgba(255, 180, 92, 0.22);
+                  background-color: rgba(20, 13, 9, 0.55); }
+.sc-picker-head { spacing: 4px; }
+.sc-picker-nav { padding: 2px 7px; border-radius: 6px; border: 0;
+                 background-color: transparent; }
+.sc-picker-nav:hover { background-color: rgba(255, 180, 92, 0.10); }
+.sc-picker-nav-label { font-size: 11pt; }
+.sc-picker-month { font-size: 9.5pt; font-weight: 700; }
+.sc-picker-weekdays { spacing: 2px; }
+.sc-picker-weekday { font-size: 8pt; color: #b08e70; }
+.sc-picker-grid { spacing: 2px; }
+.sc-picker-day { padding: 3px 4px; border-radius: 6px; border: 0;
+                 background-color: transparent; }
+.sc-picker-day:hover { background-color: rgba(255, 180, 92, 0.12); }
+.sc-picker-day-label { font-size: 9pt; }
