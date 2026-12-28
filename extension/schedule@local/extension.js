@@ -206,6 +206,9 @@ export default class ScheduleExtension extends Extension {
         this._clipboardBusy = false;
         this._clipboardTimerId = 0;
         this._lastClipboardText = '';
+        this._topCalendarBox = null;
+        this._topBarParent = null;
+        this._topBarHidden = [];
 
         debug('enable');
         if (Main.layoutManager._startingUp) {
@@ -285,6 +288,9 @@ export default class ScheduleExtension extends Extension {
         });
         this._pollClipboard();
 
+        this._setupTopBarCalendar();
+        this._renderTopBarCalendar();
+
         debug('setup', {DEFAULT_W, DEFAULT_H});
     }
 
@@ -344,6 +350,19 @@ export default class ScheduleExtension extends Extension {
             Main.layoutManager.disconnect(this._monitorsId);
             this._monitorsId = 0;
         }
+        if (this._topCalendarBox) {
+            this._topCalendarBox.destroy();
+            this._topCalendarBox = null;
+        }
+        for (const actor of this._topBarHidden) {
+            try {
+                actor.show();
+            } catch (e) {
+                // date menu was recreated; nothing to restore
+            }
+        }
+        this._topBarHidden = [];
+        this._topBarParent = null;
         if (this._layoutWatcher) {
             this._layoutWatcher.destroy();
             this._layoutWatcher = null;
@@ -620,9 +639,53 @@ export default class ScheduleExtension extends Extension {
 
     // ------------------------------------------------------------ 内容渲染
 
+    _setupTopBarCalendar() {
+        if (this._topCalendarBox)
+            return;
+        const dateMenu = Main.panel.statusArea?.dateMenu;
+        const calendar = dateMenu?._calendar;
+        const parent = calendar?.get_parent?.();
+        if (!calendar || !parent)
+            return;
+
+        const hidden = [];
+        for (const actor of [dateMenu._date, dateMenu._calendar, dateMenu._displaysSection]) {
+            if (actor && actor.visible) {
+                actor.hide();
+                hidden.push(actor);
+            }
+        }
+        const box = new St.BoxLayout({
+            vertical: true,
+            x_expand: true,
+            style_class: 'sc-topbar-calendar',
+        });
+        parent.insert_child_at_index(box, 0);
+        this._topCalendarBox = box;
+        this._topBarParent = parent;
+        this._topBarHidden = hidden;
+    }
+
+    _renderTopBarCalendar() {
+        const box = this._topCalendarBox;
+        if (!box)
+            return;
+        box.destroy_all_children();
+        if (!this._loaded) {
+            box.add_child(this._emptyLabel('读取中…'));
+            return;
+        }
+        if (this._error) {
+            box.add_child(this._emptyLabel(this._error));
+            return;
+        }
+        box.add_child(this._buildCalendar());
+    }
+
     _render() {
         if (!this._content)
             return;
+        this._renderTopBarCalendar();
         this._content.destroy_all_children();
         this._applyHeaderColors();
         this._scroll.hscrollbar_policy = this._view === 'board'

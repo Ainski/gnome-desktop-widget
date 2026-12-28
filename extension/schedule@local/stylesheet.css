@@ -135,3 +135,5 @@
 .sc-repeat-option:hover { background-color: rgba(255, 180, 92, 0.10); }
 .sc-repeat-option.active { background-color: rgba(255, 180, 92, 0.18); }
 .sc-repeat-option-label { font-size: 9.5pt; }
+
+.sc-topbar-calendar { width: 360px; }
